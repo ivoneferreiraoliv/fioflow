@@ -24,9 +24,7 @@ const verificationLinkSent = computed(
         <Head title="Verificação de e-mail" />
 
         <div class="mb-4 text-sm text-gray-600">
-            Thanks for signing up! Before getting started, could you verify your
-            email address by clicking on the link we just emailed to you? If you
-            didn't receive the email, we will gladly send you another.
+            Obrigada por criar sua conta. Confirme seu endereço de e-mail pelo link enviado. Se não recebeu a mensagem, você pode solicitar outro envio.
         </div>
 
         <div
@@ -49,7 +47,7 @@ const verificationLinkSent = computed(
                     :href="route('logout')"
                     method="post"
                     as="button"
-                    class="rounded-md text-sm text-gray-600 underline hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                    class="rounded-md text-sm text-gray-600 underline hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#6D5485] focus:ring-offset-2"
                     >Sair</Link
                 >
             </div>

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Project;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -39,9 +40,14 @@ class ProjectController extends Controller
     {
         abort_unless($project->user_id === $request->user()->id, 404);
         $data = $this->validated($request);
-        if (($project->steps()->max('completed') ?? 0) > $data['quantity']) {
-            throw ValidationException::withMessages(['quantity' => 'A quantidade não pode ficar abaixo do progresso registrado nas etapas.']);
-        } $project->update($data);
+        DB::transaction(function () use ($project, $data) {
+            $locked = Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
+            $steps = $locked->steps()->lockForUpdate()->get();
+            if ($steps->contains(fn ($step) => $step->completed > $data['quantity'])) {
+                throw ValidationException::withMessages(['quantity' => 'A quantidade não pode ficar abaixo do progresso registrado nas etapas.']);
+            }
+            $locked->update($data);
+        });
 
         return to_route('projects.index')->with('success', 'Projeto atualizado.');
     }

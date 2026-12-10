@@ -8,7 +8,7 @@ services:
       POSTGRES_DB: fioflow
       TZ: America/Fortaleza
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - fioflow_pgdata:/var/lib/postgresql
     healthcheck:

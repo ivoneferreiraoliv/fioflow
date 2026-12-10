@@ -13,6 +13,7 @@ use App\Http\Controllers\ProjectStepController;
 use App\Http\Controllers\WorkSessionController;
 use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -28,10 +29,11 @@ Route::get('/', function () {
 Route::get('/dashboard', function (Request $request) {
     $user = $request->user();
     $activeSession = $user->workSessions()->whereIn('status', ['running', 'paused'])->with('project:id,name')->first();
-    $soonProjects = $user->projects()->whereBetween('due_at', [now()->toDateString(), now()->addDays(7)->toDateString()])->count();
+    $soonProjects = $user->projects()->whereBetween('due_at', [now()->toDateString(), now()->addDays(7)->toDateString()])->whereNotIn('status', ['completed', 'cancelled'])->count();
     $soonOrders = $user->orders()->whereBetween('due_at', [now()->toDateString(), now()->addDays(7)->toDateString()])->whereNotIn('status', ['completed', 'delivered', 'cancelled'])->count();
     $lateProjects = $user->projects()->where('due_at', '<', now()->toDateString())->whereNotIn('status', ['completed', 'cancelled'])->count();
     $lateOrders = $user->orders()->where('due_at', '<', now()->toDateString())->whereNotIn('status', ['completed', 'delivered', 'cancelled'])->count();
+    $pendingMaterials = DB::table('project_materials')->join('projects', 'projects.id', '=', 'project_materials.project_id')->where('projects.user_id', $user->id)->whereNotIn('projects.status', ['completed', 'cancelled'])->where('project_materials.available', false)->count();
     $orders = $user->orders()->with(['customer:id,name', 'projects.steps', 'projects.materialLinks'])->latest()->limit(5)->get()->map(function ($order) {
         $projects = $order->projects->whereNotIn('status', ['cancelled']);
         $total = $projects->sum(fn ($p) => $p->steps->count() * $p->quantity);
@@ -42,7 +44,7 @@ Route::get('/dashboard', function (Request $request) {
         return $order;
     });
 
-    return Inertia::render('Dashboard', ['orders' => $orders, 'stats' => ['orders' => $user->orders()->where('status', 'in_progress')->count(), 'projects' => $user->projects()->whereIn('status', ['planned', 'in_progress', 'paused'])->count(), 'due' => $soonProjects + $soonOrders, 'late' => $lateProjects + $lateOrders, 'blocked' => $user->projects()->whereHas('materialLinks', fn ($q) => $q->where('available', false))->count(), 'active_session' => $activeSession]]);
+    return Inertia::render('Dashboard', ['orders' => $orders, 'stats' => ['orders' => $user->orders()->where('status', 'in_progress')->count(), 'projects' => $user->projects()->whereIn('status', ['planned', 'in_progress', 'paused'])->count(), 'due' => $soonProjects + $soonOrders, 'late' => $lateProjects + $lateOrders, 'blocked' => $user->projects()->whereNotIn('status', ['completed', 'cancelled'])->whereHas('materialLinks', fn ($q) => $q->where('available', false))->count(), 'pending_materials' => $pendingMaterials, 'active_session' => $activeSession]]);
 })->middleware(['auth'])->name('dashboard');
 
 Route::middleware('auth')->group(function () {

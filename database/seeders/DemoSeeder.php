@@ -28,7 +28,7 @@ class DemoSeeder extends Seeder
         $group = $user->countingProjects()->firstOrCreate(['name' => 'Amostra de pontos'], ['project_id' => $hobby->id]);
         $group->counters()->firstOrCreate(['name' => 'Carreiras'], ['value' => 12]);
         $group->counters()->firstOrCreate(['name' => 'Pontos do motivo'], ['value' => 28]);
-        $user->workSessions()->firstOrCreate(['project_id' => $runner->id, 'status' => 'completed', 'started_at' => now()->subDay()], ['duration_seconds' => 3600, 'notes' => 'Sessão fictícia de demonstração.']);
+        $user->workSessions()->firstOrCreate(['project_id' => $runner->id, 'status' => 'completed', 'notes' => 'Sessão fictícia de demonstração.'], ['started_at' => now()->subDay(), 'duration_seconds' => 3600]);
         $user->pricingCalculations()->firstOrCreate(['name' => 'Simulação da passadeira'], ['project_id' => $runner->id, 'order_id' => $order->id, 'materials_cost' => '6.00', 'work_seconds' => 3600, 'hourly_rate' => '18.00', 'extra_costs' => '2.00', 'method' => 'markup', 'percentage' => '25.000', 'total_cost' => '26.00', 'suggested_price' => '32.50', 'final_price' => '32.50']);
     }
 }

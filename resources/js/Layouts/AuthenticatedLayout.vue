@@ -23,7 +23,7 @@ const showingNavigationDropdown = ref(false);
                             <!-- Logo -->
                             <div class="flex shrink-0 items-center">
                                 <Link :href="route('dashboard')">
-                                    <span class="text-lg font-semibold tracking-tight text-[#252329]">fio <span class="text-[#9A7BBC]">flow</span></span>
+                                    <span class="text-lg font-semibold tracking-tight text-[#252329]">fio <span class="text-[#6D5485]">flow</span></span>
                                 </Link>
                             </div>
 
@@ -99,6 +99,9 @@ const showingNavigationDropdown = ref(false);
                                     showingNavigationDropdown =
                                         !showingNavigationDropdown
                                 "
+                                aria-controls="responsive-navigation"
+                                :aria-expanded="showingNavigationDropdown"
+                                aria-label="Abrir ou fechar a navegação"
                                 class="inline-flex items-center justify-center rounded-md p-2 text-gray-400 transition duration-150 ease-in-out hover:bg-gray-100 hover:text-gray-500 focus:bg-gray-100 focus:text-gray-500 focus:outline-none"
                             >
                                 <svg
@@ -137,6 +140,7 @@ const showingNavigationDropdown = ref(false);
 
                 <!-- Responsive Navigation Menu -->
                 <div
+                    id="responsive-navigation"
                     :class="{
                         block: showingNavigationDropdown,
                         hidden: !showingNavigationDropdown,
@@ -199,9 +203,9 @@ const showingNavigationDropdown = ref(false);
             </header>
 
             <!-- Page Content -->
-            <main>
+            <div id="page-content">
                 <slot />
-            </main>
+            </div>
         </div>
     </div>
 </template>

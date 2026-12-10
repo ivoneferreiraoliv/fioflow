@@ -20,7 +20,10 @@ class ProjectStepController extends Controller
     {
         $this->owned($request, $project);
         $data = $request->validate(['name' => ['required', 'string', 'max:120']]);
-        $project->steps()->create($data + ['position' => (int) $project->steps()->max('position') + 1]);
+        DB::transaction(function () use ($project, $data) {
+            $locked = Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
+            $locked->steps()->create($data + ['position' => (int) $locked->steps()->max('position') + 1]);
+        });
 
         return back()->with('success', 'Etapa adicionada.');
     }
@@ -29,8 +32,15 @@ class ProjectStepController extends Controller
     {
         $this->owned($request, $project);
         abort_unless($step->project_id === $project->id, 404);
-        $data = $request->validate(['name' => ['sometimes', 'required', 'string', 'max:120'], 'completed' => ['sometimes', 'required', 'integer', 'min:0', 'max:'.$project->quantity], 'position' => ['sometimes', 'required', 'integer', 'min:0']]);
-        $step->update($data);
+        $data = $request->validate(['name' => ['sometimes', 'required', 'string', 'max:120'], 'completed' => ['sometimes', 'required', 'integer', 'min:0'], 'position' => ['sometimes', 'required', 'integer', 'min:0']]);
+        DB::transaction(function () use ($project, $step, $data) {
+            $lockedProject = Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
+            $lockedStep = ProjectStep::query()->whereKey($step->id)->where('project_id', $lockedProject->id)->lockForUpdate()->firstOrFail();
+            if (isset($data['completed']) && $data['completed'] > $lockedProject->quantity) {
+                throw ValidationException::withMessages(['completed' => 'A etapa não pode exceder a quantidade do projeto.']);
+            }
+            $lockedStep->update($data);
+        });
 
         return back()->with('success', 'Etapa atualizada.');
     }
@@ -41,9 +51,10 @@ class ProjectStepController extends Controller
         abort_unless($step->project_id === $project->id, 404);
         $data = $request->validate(['delta' => ['required', 'integer', 'in:-1,1']]);
         DB::transaction(function () use ($step, $project, $data) {
+            $lockedProject = Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
             $locked = ProjectStep::query()->whereKey($step->id)->lockForUpdate()->firstOrFail();
             $next = $locked->completed + $data['delta'];
-            abort_if($next < 0 || $next > $project->quantity, 422, 'Etapa fora dos limites do projeto.');
+            abort_if($locked->project_id !== $lockedProject->id || $next < 0 || $next > $lockedProject->quantity, 422, 'Etapa fora dos limites do projeto.');
             $locked->update(['completed' => $next]);
         });
 
@@ -73,8 +84,15 @@ class ProjectStepController extends Controller
     {
         $this->owned($request, $project);
         abort_unless($step->project_id === $project->id, 404);
-        $step->delete();
+        DB::transaction(function () use ($request, $project, $step) {
+            Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
+            $locked = ProjectStep::query()->whereKey($step->id)->where('project_id', $project->id)->lockForUpdate()->firstOrFail();
+            if ($locked->completed > 0 && ! $request->boolean('confirm_progress_loss')) {
+                throw ValidationException::withMessages(['step' => 'Confirme a remoção da etapa para descartar o progresso registrado.']);
+            }
+            $locked->delete();
+        });
 
-        return back()->with('success','Etapa removida.');
+        return back()->with('success', 'Etapa removida.');
     }
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { Head } from '@inertiajs/vue3';
-defineProps<{orders:{id:number,title:string,status:string,progress:number|null,blocked:boolean,customer:{name:string},due_at:string|null}[],stats:{orders:number,projects:number,due:number,late:number,blocked:number,active_session:{project:{name:string}|null,status:string}|null}}>();
+defineProps<{orders:{id:number,title:string,status:string,progress:number|null,blocked:boolean,customer:{name:string},due_at:string|null}[],stats:{orders:number,projects:number,due:number,late:number,blocked:number,pending_materials:number,active_session:{project:{name:string}|null,status:string}|null}}>();
 </script>
 
 <template>
@@ -28,10 +28,10 @@ defineProps<{orders:{id:number,title:string,status:string,progress:number|null,b
                     <a href="/orders" class="rounded-2xl border border-black/5 bg-white p-6 shadow-sm transition hover:-translate-y-0.5"><span class="text-2xl">↗</span><h2 class="mt-4 font-semibold">Encomendas <span class="float-right text-stone-500">{{stats.orders}}</span></h2><p class="mt-1 text-sm text-stone-600">Prazos e combinações</p></a>
                     <a href="/customers" class="rounded-2xl border border-black/5 bg-[#D4C3EF]/40 p-6 shadow-sm transition hover:-translate-y-0.5"><span class="text-2xl">♡</span><h2 class="mt-4 font-semibold">Clientes</h2><p class="mt-1 text-sm text-stone-600">Organize seus contatos</p></a>
                     <a href="/studio" class="rounded-2xl border border-black/5 bg-white p-6 shadow-sm transition hover:-translate-y-0.5"><span class="text-2xl">◷</span><h2 class="mt-4 font-semibold">Estúdio</h2><p class="mt-1 text-sm text-stone-600">Acompanhe seu tempo</p></a>
-                    <div class="rounded-2xl border border-black/5 bg-[#9BAF9C]/40 p-6"><span class="text-2xl">◷</span><h2 class="mt-4 font-semibold">Prazos próximos</h2><p class="mt-1 text-sm text-stone-700">{{stats.due}} em 7 dias · {{stats.late}} atrasado(s)</p><p class="mt-1 text-sm">{{stats.blocked}} projeto(s) com material pendente</p></div>
+                    <div class="rounded-2xl border border-black/5 bg-[#9BAF9C]/40 p-6"><span class="text-2xl">◷</span><h2 class="mt-4 font-semibold">Prazos próximos</h2><p class="mt-1 text-sm text-stone-700">{{stats.due}} em 7 dias · {{stats.late}} atrasado(s)</p><p class="mt-1 text-sm">{{stats.blocked}} projeto(s) bloqueado(s) · {{stats.pending_materials}} material(is) pendente(s)</p></div>
                 </section>
                 <section class="rounded-2xl border border-black/5 bg-white p-6">
-                    <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-semibold">Encomendas recentes</h2><a href="/orders" class="text-sm font-medium underline decoration-[#9675B4]">Ver todas</a></div>
+                    <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-semibold">Encomendas recentes</h2><a href="/orders" class="text-sm font-medium underline decoration-[#6D5485]">Ver todas</a></div>
                     <div v-if="orders.length" class="mt-4 grid gap-3 md:grid-cols-2">
                         <article v-for="order in orders" :key="order.id" class="rounded-xl bg-[#F8F5EF] p-4">
                             <div class="flex justify-between gap-3"><div><p class="text-xs text-stone-500">{{order.customer.name}}</p><h3 class="font-medium">{{order.title}}</h3></div><span v-if="order.blocked" class="h-fit rounded-full bg-[#D99F78]/40 px-2 py-1 text-xs">Material pendente</span></div>
