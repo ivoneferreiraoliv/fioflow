@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: fioflow-postgres
+    environment:
+      POSTGRES_USER: fioflow
+      POSTGRES_PASSWORD: ${FIOFLOW_DB_PASSWORD:?Set FIOFLOW_DB_PASSWORD in the ignored local .env file}
+      POSTGRES_DB: fioflow
+      TZ: America/Fortaleza
+    ports:
+      - "5433:5432"
+    volumes:
+      - fioflow_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fioflow -d fioflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  fioflow_pgdata:
+    name: fioflow_pgdata
