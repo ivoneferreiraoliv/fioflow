@@ -1,3 +1,31 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+    color-scheme: light;
+    --fio-graphite: #252329;
+    --fio-cream: #f8f5ef;
+    --fio-lavender: #d4c3ef;
+    --fio-violet: #a78bdb;
+    --fio-purple: #60408c;
+    --fio-terracotta: #d99f78;
+    --fio-sage: #9baf9c;
+    --fio-solar: #f2cf70;
+}
+
+@layer base {
+    body {
+        @apply bg-[#F8F5EF] font-sans text-[#252329] antialiased;
+    }
+
+    :focus-visible {
+        outline: 3px solid #60408c;
+        outline-offset: 3px;
+    }
+
+    ::selection {
+        background: #a78bdb;
+        color: #252329;
+    }
+}

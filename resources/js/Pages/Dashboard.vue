@@ -1,51 +1,44 @@
 <script setup lang="ts">
+import { Head, Link } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
-import { Head } from '@inertiajs/vue3';
-defineProps<{orders:{id:number,title:string,status:string,progress:number|null,blocked:boolean,customer:{name:string},due_at:string|null}[],stats:{orders:number,projects:number,due:number,late:number,blocked:number,pending_materials:number,active_session:{project:{name:string}|null,status:string}|null}}>();
+import EmptyState from '@/Components/EmptyState.vue';
+import HelpNote from '@/Components/HelpNote.vue';
+import MetricCard from '@/Components/MetricCard.vue';
+import PageHeading from '@/Components/PageHeading.vue';
+import ProgressBar from '@/Components/ProgressBar.vue';
+
+type Project = { id: number; name: string; quantity: number; status: string; order: { title: string } | null; progress: number | null; blocked: boolean; due_at: string | null; reference_image: string | null };
+type Order = { id: number; title: string; due_at: string | null; progress: number | null; blocked: boolean; customer: { name: string } };
+type Stats = { orders: number; projects: number; due: number; late: number; blocked: number; pending_materials: number; recorded_seconds: number; active_session: { project: { name: string } | null; status: string } | null };
+defineProps<{ orders: Order[]; projects: Project[]; stats: Stats }>();
+const duration = (seconds: number) => `${Math.floor(seconds / 3600)} h ${Math.floor(seconds % 3600 / 60)} min`;
+const projectStatus = (status: string) => ({ planned: 'Planejado', in_progress: 'Em produção', paused: 'Pausado' }[status] ?? status);
 </script>
 
 <template>
-    <Head title="Início" />
-
+    <Head title="Seu espaço criativo" />
     <AuthenticatedLayout>
-        <template #header>
-            <h2
-                class="text-xl font-semibold leading-tight text-[#252329]"
-            >
-                Sua rotina criativa
-            </h2>
-        </template>
+        <main class="mx-auto max-w-7xl space-y-7 px-4 py-8 sm:px-6 lg:px-8">
+            <section class="relative isolate overflow-hidden rounded-[2rem] bg-[#252329] p-6 text-[#F8F5EF] sm:p-9 lg:p-11">
+                <div aria-hidden="true" class="absolute -right-7 -top-16 -z-10 h-60 w-60 rounded-full border-[35px] border-[#A78BDB]/30"/><div aria-hidden="true" class="absolute bottom-0 right-1/3 -z-10 h-24 w-24 rotate-12 rounded-[2rem] bg-[#D99F78]/40"/>
+                <p class="text-xs font-bold uppercase tracking-[0.18em] text-[#F2CF70]">Seu espaço criativo</p><h1 class="mt-3 max-w-3xl font-display text-3xl font-semibold leading-tight sm:text-4xl">Cada ponto conta, {{ $page.props.auth.user.name }}. O que vamos criar hoje?</h1><p class="mt-3 max-w-xl leading-6 text-white/75">Você pode acompanhar uma encomenda, cuidar de um projeto pessoal ou usar uma ferramenta de produção sem cadastrar nada antes.</p>
+                <div class="mt-6 flex flex-wrap gap-3"><Link href="/projects" class="inline-flex min-h-12 items-center rounded-xl bg-[#A78BDB] px-5 py-3 font-semibold text-[#252329]">＋ Criar projeto</Link><Link href="/orders" class="inline-flex min-h-12 items-center rounded-xl bg-[#F2CF70] px-5 py-3 font-semibold text-[#252329]">＋ Nova encomenda</Link><Link href="/studio" class="inline-flex min-h-12 items-center rounded-xl border border-white/30 px-5 py-3 font-semibold text-white hover:bg-white/10">Abrir estúdio ↗</Link></div>
+                <Link v-if="stats.active_session" href="/studio" class="mt-5 inline-flex rounded-full bg-[#9BAF9C] px-4 py-2 text-sm font-semibold text-[#252329]">Sessão {{ stats.active_session.status === 'paused' ? 'pausada' : 'em andamento' }} · {{ stats.active_session.project?.name || 'projeto independente' }} · retomar no estúdio ↗</Link>
+            </section>
 
-        <div class="min-h-screen bg-[#F8F5EF] py-8 text-[#252329] sm:py-12">
-            <div class="mx-auto max-w-7xl space-y-8 px-4 sm:px-6 lg:px-8">
-                <section class="rounded-3xl bg-[#252329] p-7 text-[#F8F5EF] sm:p-10">
-                    <p class="text-sm font-medium uppercase tracking-[0.22em] text-[#D4C3EF]">Fio Flow · Crie no seu ritmo</p>
-                    <h1 class="mt-3 text-3xl font-semibold sm:text-4xl">Um espaço para suas ideias virarem pontos.</h1>
-                    <p class="mt-3 max-w-xl text-[#F8F5EF]/75">Organize seus projetos, acompanhe cada etapa e encontre suas ferramentas de produção.</p>
-                </section>
-                <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <a href="/projects" class="rounded-2xl border border-black/5 bg-white p-6 shadow-sm transition hover:-translate-y-0.5"><span class="text-2xl">✳</span><h2 class="mt-4 font-semibold">Projetos <span class="float-right text-stone-500">{{stats.projects}}</span></h2><p class="mt-1 text-sm text-stone-600">Acompanhe suas criações</p></a>
-                    <a href="/orders" class="rounded-2xl border border-black/5 bg-white p-6 shadow-sm transition hover:-translate-y-0.5"><span class="text-2xl">↗</span><h2 class="mt-4 font-semibold">Encomendas <span class="float-right text-stone-500">{{stats.orders}}</span></h2><p class="mt-1 text-sm text-stone-600">Prazos e combinações</p></a>
-                    <a href="/customers" class="rounded-2xl border border-black/5 bg-[#D4C3EF]/40 p-6 shadow-sm transition hover:-translate-y-0.5"><span class="text-2xl">♡</span><h2 class="mt-4 font-semibold">Clientes</h2><p class="mt-1 text-sm text-stone-600">Organize seus contatos</p></a>
-                    <a href="/studio" class="rounded-2xl border border-black/5 bg-white p-6 shadow-sm transition hover:-translate-y-0.5"><span class="text-2xl">◷</span><h2 class="mt-4 font-semibold">Estúdio</h2><p class="mt-1 text-sm text-stone-600">Acompanhe seu tempo</p></a>
-                    <div class="rounded-2xl border border-black/5 bg-[#9BAF9C]/40 p-6"><span class="text-2xl">◷</span><h2 class="mt-4 font-semibold">Prazos próximos</h2><p class="mt-1 text-sm text-stone-700">{{stats.due}} em 7 dias · {{stats.late}} atrasado(s)</p><p class="mt-1 text-sm">{{stats.blocked}} projeto(s) bloqueado(s) · {{stats.pending_materials}} material(is) pendente(s)</p></div>
-                </section>
-                <section class="rounded-2xl border border-black/5 bg-white p-6">
-                    <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-semibold">Encomendas recentes</h2><a href="/orders" class="text-sm font-medium underline decoration-[#6D5485]">Ver todas</a></div>
-                    <div v-if="orders.length" class="mt-4 grid gap-3 md:grid-cols-2">
-                        <article v-for="order in orders" :key="order.id" class="rounded-xl bg-[#F8F5EF] p-4">
-                            <div class="flex justify-between gap-3"><div><p class="text-xs text-stone-500">{{order.customer.name}}</p><h3 class="font-medium">{{order.title}}</h3></div><span v-if="order.blocked" class="h-fit rounded-full bg-[#D99F78]/40 px-2 py-1 text-xs">Material pendente</span></div>
-                            <p class="mt-3 text-sm text-stone-600">Progresso {{order.progress===null?'não informado':`${order.progress}%`}} · prazo {{order.due_at||'não definido'}}</p>
-                        </article>
-                    </div>
-                    <p v-else class="mt-3 text-sm text-stone-600">Suas encomendas aparecerão aqui. Para uma peça de hobby, comece criando um projeto independente.</p>
-                </section>
-                <section class="rounded-2xl border border-black/5 bg-white p-6">
-                    <h2 class="text-lg font-semibold">Tudo começa no seu ritmo</h2>
-                    <p class="mt-2 text-sm leading-6 text-stone-600">Cadastre um projeto independente para organizar uma peça de hobby ou associe projetos às suas encomendas. As ferramentas de contagem e tempo também podem ser usadas sem cadastro comercial.</p>
-                    <a v-if="stats.active_session" href="/studio" class="mt-4 inline-flex min-h-11 items-center rounded-xl bg-[#D4C3EF] px-4 text-sm font-medium">Sessão ativa · {{stats.active_session.project?.name||'independente'}} · Abrir estúdio</a>
-                </section>
-            </div>
-        </div>
+            <section aria-label="Resumo da produção" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"><MetricCard label="Projetos ativos" :value="stats.projects" detail="Suas criações em andamento" tone="lavender"/><MetricCard label="Encomendas" :value="stats.orders" detail="Pedidos ainda não entregues" tone="sun"/><MetricCard label="Tempo registrado" :value="duration(stats.recorded_seconds)" detail="Sessões finalizadas em projetos ativos" tone="sage"/><MetricCard label="Prazos próximos" :value="stats.due" detail="Nos próximos 7 dias corridos" tone="terracotta"/><MetricCard label="Materiais pendentes" :value="stats.pending_materials" detail="Associações que precisam de preparo" tone="violet"/><MetricCard label="Projetos bloqueados" :value="stats.blocked" detail="Você ainda pode avançar em outras etapas" tone="lavender"/></section>
+
+            <HelpNote tone="sage"><p>Estes números vêm dos seus registros. Prazos próximos cobrem hoje e os sete dias corridos seguintes. O tempo do painel considera apenas sessões finalizadas; uma sessão aberta aparece separadamente acima.</p></HelpNote>
+
+            <section><div class="mb-4 flex items-end justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-widest text-[#60408C]">O que está em andamento</p><h2 class="mt-1 font-display text-2xl font-semibold">Continue criando</h2></div><Link href="/projects" class="text-sm font-semibold text-[#60408C] underline underline-offset-4">Todos os projetos</Link></div>
+                <div v-if="projects.length" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"><article v-for="project in projects" :key="project.id" class="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-black/5"><Link :href="route('projects.show', project.id)" class="block"><img v-if="project.reference_image" :src="project.reference_image" :alt="`Referência para ${project.name}`" class="aspect-[16/8] w-full object-cover"><div v-else class="relative flex aspect-[16/8] items-center justify-center overflow-hidden bg-[#EEE6FA]"><span aria-hidden="true" class="absolute -left-5 -top-8 h-32 w-32 rounded-full border-[18px] border-[#D4C3EF]"/><span aria-hidden="true" class="absolute -right-5 bottom-0 h-24 w-24 rounded-full bg-[#F2CF70]"/><span class="relative font-display text-2xl font-semibold">〰</span></div></Link><div class="p-5"><div class="flex items-start justify-between gap-3"><div><p class="text-xs text-stone-600">{{ project.order?.title || 'Projeto pessoal' }}</p><Link :href="route('projects.show', project.id)" class="mt-1 inline-block font-display text-lg font-semibold hover:text-[#60408C]">{{ project.name }}</Link></div><span class="rounded-full bg-[#EEE6FA] px-3 py-1 text-xs font-semibold">{{ projectStatus(project.status) }}</span></div><p class="mt-2 text-sm text-stone-700">{{ project.quantity }} {{ project.quantity===1?'peça':'peças' }}<span v-if="project.due_at"> · prazo {{ project.due_at.slice(0,10) }}</span></p><div class="mt-4"><ProgressBar :value="project.progress" label="Etapas"/></div><p v-if="project.blocked" class="mt-3 rounded-xl bg-[#F6E5D8] px-3 py-2 text-sm">Material pendente</p><div class="mt-4 flex gap-2"><Link :href="route('projects.show', project.id)" class="inline-flex min-h-10 flex-1 items-center justify-center rounded-xl bg-[#60408C] px-3 py-2 text-sm font-semibold text-white">Abrir projeto</Link><Link :href="`/studio?project_id=${project.id}`" class="inline-flex min-h-10 items-center rounded-xl bg-[#FAF0CE] px-3 py-2 text-sm font-semibold">Produzir</Link></div></div></article></div>
+                <EmptyState v-else title="Sua próxima criação começa aqui" description="Crie um projeto pessoal para registrar uma peça de hobby. Se preferir, organize primeiro uma encomenda. Você também pode abrir o estúdio sem cadastrar um projeto." icon="✳"><Link href="/projects" class="rounded-xl bg-[#60408C] px-5 py-3 font-semibold text-white">Criar projeto</Link><Link href="/studio" class="rounded-xl bg-[#F2CF70] px-5 py-3 font-semibold">Experimentar contadores</Link></EmptyState>
+            </section>
+
+            <section class="grid gap-5 lg:grid-cols-[1.2fr_.8fr]"><article class="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/5 sm:p-7"><div class="flex items-end justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-widest text-[#60408C]">Pedidos organizados</p><h2 class="mt-1 font-display text-xl font-semibold">Encomendas recentes</h2></div><Link href="/orders" class="text-sm font-semibold text-[#60408C] underline">Ver todas</Link></div><div v-if="orders.length" class="mt-4 grid gap-3 sm:grid-cols-2"><Link v-for="order in orders" :key="order.id" :href="route('orders.show', order.id)" class="rounded-2xl bg-[#F8F5EF] p-4 transition hover:bg-[#EEE6FA]"><p class="text-xs text-stone-600">{{ order.customer.name }}</p><h3 class="mt-1 font-semibold">{{ order.title }}</h3><ProgressBar class="mt-4" :value="order.progress" label="Progresso"/><p class="mt-3 text-xs text-stone-600">{{ order.due_at ? `Prazo ${order.due_at.slice(0,10)}` : 'Sem prazo definido' }}<span v-if="order.blocked"> · material pendente</span></p></Link></div><p v-else class="mt-4 rounded-2xl bg-[#F8F5EF] p-4 text-sm leading-6 text-stone-700">Não precisa de encomendas para usar o Fio Flow. Uma ideia pessoal pode começar como projeto independente.</p></article>
+                <article class="rounded-3xl bg-[#D4C3EF] p-5 sm:p-7"><p class="text-xs font-bold uppercase tracking-widest">Ferramentas de produção</p><h2 class="mt-1 font-display text-xl font-semibold">Um toque e mãos à obra.</h2><div class="mt-4 grid gap-2"><Link href="/studio" class="flex min-h-12 items-center justify-between rounded-xl bg-white/70 px-4 py-3 font-semibold hover:bg-white"><span>Contadores e cronômetro</span><span aria-hidden="true">↗</span></Link><Link href="/pricing" class="flex min-h-12 items-center justify-between rounded-xl bg-[#F2CF70] px-4 py-3 font-semibold hover:bg-[#E8BD51]"><span>Calculadora de preços</span><span aria-hidden="true">↗</span></Link><Link href="/materials" class="flex min-h-12 items-center justify-between rounded-xl bg-white/70 px-4 py-3 font-semibold hover:bg-white"><span>Meu catálogo de materiais</span><span aria-hidden="true">↗</span></Link></div></article></section>
+
+            <section class="rounded-3xl bg-[#E8EFE8] p-5 sm:p-7"><h2 class="font-display text-xl font-semibold">Um começo de cada vez</h2><div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><Link href="/projects" class="rounded-2xl bg-white p-4 text-sm font-semibold hover:bg-[#F8F5EF]">1. Crie um projeto pessoal <span class="mt-1 block font-normal text-stone-600">Comece com a peça que está fazendo.</span></Link><Link href="/orders" class="rounded-2xl bg-white p-4 text-sm font-semibold hover:bg-[#F8F5EF]">2. Organize uma encomenda <span class="mt-1 block font-normal text-stone-600">Se você trabalha com pedidos.</span></Link><Link href="/studio" class="rounded-2xl bg-white p-4 text-sm font-semibold hover:bg-[#F8F5EF]">3. Crie um contador <span class="mt-1 block font-normal text-stone-600">Conte pontos, carreiras ou peças.</span></Link><Link href="/studio" class="rounded-2xl bg-white p-4 text-sm font-semibold hover:bg-[#F8F5EF]">4. Registre uma sessão <span class="mt-1 block font-normal text-stone-600">Marque o tempo dedicado.</span></Link><Link href="/pricing" class="rounded-2xl bg-white p-4 text-sm font-semibold hover:bg-[#F8F5EF]">5. Experimente uma simulação <span class="mt-1 block font-normal text-stone-600">Veja os custos com calma.</span></Link></div></section>
+        </main>
     </AuthenticatedLayout>
 </template>

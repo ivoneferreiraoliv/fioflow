@@ -14,6 +14,14 @@ export default {
         extend: {
             fontFamily: {
                 sans: ['Figtree', ...defaultTheme.fontFamily.sans],
+                display: ['Space Grotesk', 'Figtree', ...defaultTheme.fontFamily.sans],
+            },
+            colors: {
+                fio: {
+                    graphite: '#252329', cream: '#F8F5EF', lavender: '#D4C3EF',
+                    violet: '#A78BDB', purple: '#60408C', terracotta: '#D99F78',
+                    sage: '#9BAF9C', solar: '#F2CF70',
+                },
             },
         },
     },

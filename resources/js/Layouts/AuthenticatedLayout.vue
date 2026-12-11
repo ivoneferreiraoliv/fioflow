@@ -1,211 +1,61 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import ApplicationLogo from '@/Components/ApplicationLogo.vue';
+import { Link } from '@inertiajs/vue3';
 import Dropdown from '@/Components/Dropdown.vue';
 import DropdownLink from '@/Components/DropdownLink.vue';
-import NavLink from '@/Components/NavLink.vue';
-import ResponsiveNavLink from '@/Components/ResponsiveNavLink.vue';
-import { Link } from '@inertiajs/vue3';
+import { computed } from 'vue';
+import { usePage } from '@inertiajs/vue3';
 
 const showingNavigationDropdown = ref(false);
+const page = usePage();
+const successMessage = computed(() => (page.props.flash as { success?: string | null } | undefined)?.success ?? null);
+const links = [
+    { label: 'Início', route: 'dashboard', match: 'dashboard' },
+    { label: 'Projetos', route: 'projects.index', match: 'projects.*' },
+    { label: 'Encomendas', route: 'orders.index', match: 'orders.*' },
+    { label: 'Materiais', route: 'materials.index', match: 'materials.*' },
+    { label: 'Estúdio', route: 'studio', match: 'studio*' },
+    { label: 'Precificação', route: 'pricing', match: 'pricing*' },
+    { label: 'Clientes', route: 'customers.index', match: 'customers.*' },
+];
 </script>
 
 <template>
-    <div>
-        <div class="min-h-screen bg-gray-100">
-            <nav
-                class="border-b border-gray-100 bg-white"
-            >
-                <!-- Primary Navigation Menu -->
-                <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-                    <div class="flex h-16 justify-between">
-                        <div class="flex">
-                            <!-- Logo -->
-                            <div class="flex shrink-0 items-center">
-                                <Link :href="route('dashboard')">
-                                    <span class="text-lg font-semibold tracking-tight text-[#252329]">fio <span class="text-[#6D5485]">flow</span></span>
-                                </Link>
-                            </div>
-
-                            <!-- Navigation Links -->
-                            <div
-                                class="hidden space-x-8 sm:-my-px sm:ms-10 sm:flex"
-                            >
-                                <NavLink
-                                    :href="route('dashboard')"
-                                    :active="route().current('dashboard')"
-                                >
-                                    Início
-                                </NavLink>
-                                <NavLink :href="route('projects.index')" :active="route().current('projects.*')">Projetos</NavLink>
-                                <NavLink :href="route('orders.index')" :active="route().current('orders.*')">Encomendas</NavLink>
-                                <NavLink :href="route('customers.index')" :active="route().current('customers.*')">Clientes</NavLink>
-                                <NavLink :href="route('studio')" :active="route().current('studio*')">Estúdio</NavLink>
-                                <NavLink :href="route('materials.index')" :active="route().current('materials.*')">Materiais</NavLink>
-                                <NavLink :href="route('pricing')" :active="route().current('pricing*')">Precificação</NavLink>
-                            </div>
-                        </div>
-
-                        <div class="hidden sm:ms-6 sm:flex sm:items-center">
-                            <!-- Settings Dropdown -->
-                            <div class="relative ms-3">
-                                <Dropdown align="right" width="48">
-                                    <template #trigger>
-                                        <span class="inline-flex rounded-md">
-                                            <button
-                                                type="button"
-                                                class="inline-flex items-center rounded-md border border-transparent bg-white px-3 py-2 text-sm font-medium leading-4 text-gray-500 transition duration-150 ease-in-out hover:text-gray-700 focus:outline-none"
-                                            >
-                                                {{ $page.props.auth.user.name }}
-
-                                                <svg
-                                                    class="-me-0.5 ms-2 h-4 w-4"
-                                                    xmlns="http://www.w3.org/2000/svg"
-                                                    viewBox="0 0 20 20"
-                                                    fill="currentColor"
-                                                >
-                                                    <path
-                                                        fill-rule="evenodd"
-                                                        d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"
-                                                        clip-rule="evenodd"
-                                                    />
-                                                </svg>
-                                            </button>
-                                        </span>
-                                    </template>
-
-                                    <template #content>
-                                        <DropdownLink
-                                            :href="route('profile.edit')"
-                                        >
-                                            Perfil
-                                        </DropdownLink>
-                                        <DropdownLink
-                                            :href="route('logout')"
-                                            method="post"
-                                            as="button"
-                                        >
-                                            Sair
-                                        </DropdownLink>
-                                    </template>
-                                </Dropdown>
-                            </div>
-                        </div>
-
-                        <!-- Hamburger -->
-                        <div class="-me-2 flex items-center sm:hidden">
-                            <button
-                                @click="
-                                    showingNavigationDropdown =
-                                        !showingNavigationDropdown
-                                "
-                                aria-controls="responsive-navigation"
-                                :aria-expanded="showingNavigationDropdown"
-                                aria-label="Abrir ou fechar a navegação"
-                                class="inline-flex items-center justify-center rounded-md p-2 text-gray-400 transition duration-150 ease-in-out hover:bg-gray-100 hover:text-gray-500 focus:bg-gray-100 focus:text-gray-500 focus:outline-none"
-                            >
-                                <svg
-                                    class="h-6 w-6"
-                                    stroke="currentColor"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        :class="{
-                                            hidden: showingNavigationDropdown,
-                                            'inline-flex':
-                                                !showingNavigationDropdown,
-                                        }"
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M4 6h16M4 12h16M4 18h16"
-                                    />
-                                    <path
-                                        :class="{
-                                            hidden: !showingNavigationDropdown,
-                                            'inline-flex':
-                                                showingNavigationDropdown,
-                                        }"
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M6 18L18 6M6 6l12 12"
-                                    />
-                                </svg>
-                            </button>
-                        </div>
+    <div class="min-h-screen bg-[#F8F5EF] text-[#252329]">
+        <nav class="relative border-b border-[#252329]/10 bg-white/90">
+            <div aria-hidden="true" class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#A78BDB] via-[#D99F78] to-[#F2CF70]" />
+            <div class="mx-auto max-w-7xl px-4 pb-3 pt-4 sm:px-6 lg:px-8">
+                <div class="flex min-h-14 items-center justify-between gap-4">
+                    <Link :href="route('dashboard')" class="flex shrink-0 items-center gap-3 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#60408C]">
+                        <span aria-hidden="true" class="grid h-10 w-10 place-items-center rounded-2xl bg-[#60408C] text-xl text-white">〰</span>
+                        <span class="font-display text-xl font-bold tracking-tight">fio <span class="text-[#60408C]">flow</span></span>
+                    </Link>
+                    <div class="hidden min-w-0 flex-1 flex-wrap justify-center gap-1 lg:flex">
+                        <Link v-for="item in links" :key="item.route" :href="route(item.route)" class="rounded-full px-3 py-2 text-sm font-medium transition hover:bg-[#EEE6FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#60408C]" :class="{ 'bg-[#EEE6FA] text-[#503477]': route().current(item.match) }">{{ item.label }}</Link>
                     </div>
-                </div>
-
-                <!-- Responsive Navigation Menu -->
-                <div
-                    id="responsive-navigation"
-                    :class="{
-                        block: showingNavigationDropdown,
-                        hidden: !showingNavigationDropdown,
-                    }"
-                    class="sm:hidden"
-                >
-                    <div class="space-y-1 pb-3 pt-2">
-                        <ResponsiveNavLink
-                            :href="route('dashboard')"
-                            :active="route().current('dashboard')"
-                        >
-                            Início
-                        </ResponsiveNavLink>
+                    <div class="hidden shrink-0 items-center sm:flex">
+                        <Dropdown align="right" width="48">
+                            <template #trigger><button type="button" class="rounded-full bg-[#F8F5EF] px-4 py-2 text-sm font-semibold hover:bg-[#EEE6FA]">{{ $page.props.auth.user.name }} <span aria-hidden="true">⌄</span></button></template>
+                            <template #content>
+                                <DropdownLink :href="route('profile.edit')">Meu perfil</DropdownLink>
+                                <DropdownLink :href="route('logout')" method="post" as="button">Sair</DropdownLink>
+                            </template>
+                        </Dropdown>
                     </div>
-
-                    <!-- Responsive Settings Options -->
-                    <div
-                        class="border-t border-gray-200 pb-1 pt-4"
-                    >
-                        <div class="px-4">
-                            <div
-                                class="text-base font-medium text-gray-800"
-                            >
-                                {{ $page.props.auth.user.name }}
-                            </div>
-                            <div class="text-sm font-medium text-gray-500">
-                                {{ $page.props.auth.user.email }}
-                            </div>
-                        </div>
-
-                        <div class="mt-3 space-y-1">
-                            <ResponsiveNavLink :href="route('dashboard')">Início</ResponsiveNavLink>
-                            <ResponsiveNavLink :href="route('projects.index')">Projetos</ResponsiveNavLink>
-                            <ResponsiveNavLink :href="route('orders.index')">Encomendas</ResponsiveNavLink>
-                            <ResponsiveNavLink :href="route('customers.index')">Clientes</ResponsiveNavLink>
-                            <ResponsiveNavLink :href="route('studio')">Estúdio</ResponsiveNavLink>
-                            <ResponsiveNavLink :href="route('materials.index')">Materiais</ResponsiveNavLink>
-                            <ResponsiveNavLink :href="route('pricing')">Precificação</ResponsiveNavLink>
-                            <ResponsiveNavLink :href="route('profile.edit')">Perfil</ResponsiveNavLink>
-                            <ResponsiveNavLink
-                                :href="route('logout')"
-                                method="post"
-                                as="button"
-                            >
-                                Sair
-                            </ResponsiveNavLink>
-                        </div>
-                    </div>
+                    <button class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#EEE6FA] text-lg lg:hidden" @click="showingNavigationDropdown = !showingNavigationDropdown" aria-controls="responsive-navigation" :aria-expanded="showingNavigationDropdown" aria-label="Abrir ou fechar a navegação">{{ showingNavigationDropdown ? '×' : '☰' }}</button>
                 </div>
-            </nav>
-
-            <!-- Page Heading -->
-            <header
-                class="bg-white shadow"
-                v-if="$slots.header"
-            >
-                <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-                    <slot name="header" />
+                <div v-if="showingNavigationDropdown" id="responsive-navigation" class="mt-3 grid grid-cols-2 gap-2 border-t border-stone-100 pt-3 lg:hidden">
+                    <Link v-for="item in links" :key="item.route" :href="route(item.route)" class="min-h-11 rounded-xl px-3 py-3 text-sm font-medium hover:bg-[#EEE6FA]" :class="{ 'bg-[#EEE6FA] text-[#503477]': route().current(item.match) }">{{ item.label }}</Link>
+                    <Link :href="route('profile.edit')" class="min-h-11 rounded-xl bg-[#F8F5EF] px-3 py-3 text-sm font-medium">Perfil e conta</Link>
+                    <Link :href="route('logout')" method="post" as="button" class="min-h-11 rounded-xl px-3 py-3 text-left text-sm font-medium text-[#60408C]">Sair</Link>
                 </div>
-            </header>
-
-            <!-- Page Content -->
-            <div id="page-content">
-                <slot />
             </div>
-        </div>
+        </nav>
+        <header v-if="$slots.header" class="border-b border-black/5 bg-[#EEE6FA]/65">
+            <div class="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8"><slot name="header" /></div>
+        </header>
+        <div v-if="successMessage" role="status" class="mx-auto mt-4 max-w-7xl px-4 sm:px-6 lg:px-8"><p class="rounded-2xl bg-[#E8EFE8] px-4 py-3 text-sm font-medium text-[#344837]">{{ successMessage }}</p></div>
+        <div id="page-content"><slot /></div>
+        <footer class="mt-12 border-t border-black/5 bg-white/60 px-4 py-5 text-center text-xs text-stone-600">Fio Flow <span aria-hidden="true">·</span> Crie no seu ritmo.</footer>
     </div>
 </template>
