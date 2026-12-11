@@ -169,7 +169,7 @@ class PricingController extends Controller
             'items.*.color' => ['nullable', 'string', 'max:120'],
             'items.*.unit' => ['nullable', Rule::in(['g', 'm', 'unit', 'cost'])],
             'items.*.quantity' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:100000'],
-            'items.*.unit_price' => ['required', 'numeric', 'decimal:0,6', 'min:0', 'max:999999999999.999999'],
+            'items.*.unit_price' => ['required', 'numeric', 'decimal:0,6', 'min:0', 'max:9999999999.999999'],
             'items.*.origin' => ['required', Rule::in(['manual', 'catalog', 'project-planned', 'project-actual', 'order-planned', 'order-actual', 'legacy'])],
             'items.*.is_estimate' => ['required', 'boolean'],
             'work_seconds' => ['required', 'integer', 'min:0', 'max:315360000'],

@@ -147,6 +147,10 @@ it('saves detailed cost snapshots for three pricing modes and rejects foreign so
 
     $payload['items'][0]['material_id'] = $foreignMaterial->id;
     $this->actingAs($user)->postJson(route('pricing.calculations.store'), $payload)->assertUnprocessable()->assertJsonValidationErrors('items.0.material_id');
+    $payload['items'][0]['material_id'] = null;
+    $payload['items'][0]['unit_price'] = '10000000000.000000';
+    $this->actingAs($user)->postJson(route('pricing.calculations.store'), $payload)->assertUnprocessable()->assertJsonValidationErrors('items.0.unit_price');
+    $payload['items'][0]['unit_price'] = '100.000000';
 
     $projectPayload = [...$payload, 'mode' => 'project', 'project_id' => $project->id, 'order_id' => null, 'quantity' => 2, 'basis' => 'planned'];
     $projectPayload['items'] = [['name' => 'Linha congelada', 'material_id' => null, 'project_id' => $project->id, 'unit' => 'm', 'quantity' => '10.000', 'unit_price' => '2.000000', 'origin' => 'project-planned', 'is_estimate' => true]];

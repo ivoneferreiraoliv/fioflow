@@ -37,7 +37,8 @@ return new class extends Migration
         // NULL consumption and itemized snapshots are meaningful; refuse to destroy them.
         $hasUnknownUsage = DB::table('project_materials')->whereNull('used_quantity')->exists();
         $hasItemizedCalculation = DB::table('pricing_calculations')->where('items', '!=', '[]')->exists();
-        if ($hasUnknownUsage || $hasItemizedCalculation) {
+        $hasCalculationMetadata = DB::table('pricing_calculations')->where('metadata', '!=', '[]')->exists();
+        if ($hasUnknownUsage || $hasItemizedCalculation || $hasCalculationMetadata) {
             throw new RuntimeException('This migration cannot be rolled back without losing user-entered information.');
         }
 
