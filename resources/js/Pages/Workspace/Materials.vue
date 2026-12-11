@@ -1,310 +1,96 @@
 <script setup lang="ts">
 import { Head } from '@inertiajs/vue3';
-import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { computed, ref } from 'vue';
+import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
+import EmptyState from '@/Components/EmptyState.vue';
+import HelpNote from '@/Components/HelpNote.vue';
+import ModalPanel from '@/Components/ModalPanel.vue';
+import PageHeading from '@/Components/PageHeading.vue';
 
 type Project = { id: number; name: string };
-type Link = {
-    id: number;
-    planned_quantity: string;
-    used_quantity: string;
-    available: boolean;
-    cost_snapshot: string;
-    notes: string | null;
-    project: Project;
-};
-type Material = {
-    id: number;
-    name: string;
-    unit: string;
-    purchased_quantity: string;
-    paid_amount: string;
-    category: string | null;
-    color: string | null;
-    notes: string | null;
-    project_links: Link[];
-};
-type LinkDraft = {
-    project_id: string;
-    planned_quantity: string;
-    used_quantity: string;
-    available: boolean;
-    notes: string;
-};
-
+type MaterialLink = { id: number; planned_quantity: string; used_quantity: string | null; available: boolean; planned_cost_snapshot: string; cost_snapshot: string | null; notes: string | null; project: Project };
+type Material = { id: number; name: string; unit: string; purchased_quantity: string; paid_amount: string; presentation_name: string | null; package_count: number | null; quantity_per_package: string | null; price_per_package: string | null; category: string | null; color: string | null; notes: string | null; project_links: MaterialLink[] };
+type Draft = { project_id: string; planned_quantity: string; used_quantity: string; available: boolean; notes: string };
 const props = defineProps<{ materials: Material[]; projects: Project[] }>();
 const rows = ref([...props.materials]);
 const error = ref('');
 const busy = ref(false);
 const savingLink = ref<string | null>(null);
 const editing = ref<number | null>(null);
-const linkDrafts = ref<Record<number, LinkDraft>>({});
-const form = ref({
-    name: '', category: '', color: '', unit: 'g', purchased_quantity: '',
-    paid_amount: '', notes: '', project_id: '', planned_quantity: '',
-    used_quantity: '0', available: false,
-});
-const editingHasLinks = computed(() => rows.value.find((m) => m.id === editing.value)?.project_links.length ?? 0);
-
+const showForm = ref(false);
+const usesPackaging = ref(false);
+const linkDrafts = ref<Record<number, Draft>>({});
+const form = ref({ name: '', category: '', color: '', unit: 'g', purchased_quantity: '', paid_amount: '', presentation_name: '', package_count: '', quantity_per_package: '', price_per_package: '', notes: '' });
+const editingHasLinks = computed(() => rows.value.find(material => material.id === editing.value)?.project_links.length ?? 0);
+const packageTotalQuantity = computed(() => (Number(form.value.package_count || 0) * Number(form.value.quantity_per_package || 0)).toFixed(3));
+const packageTotalPrice = computed(() => (Number(form.value.package_count || 0) * Number(form.value.price_per_package || 0)).toFixed(2));
 async function api(url: string, method: string, data?: unknown) {
     const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content;
-    const response = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': token ?? '' },
-        body: data ? JSON.stringify(data) : undefined,
-    });
+    const response = await fetch(url, { method, headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': token ?? '' }, body: data ? JSON.stringify(data) : undefined });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-        const errors = Object.values(result.errors ?? {}).flat().join(' ');
-        throw new Error(errors || result.message || 'Não foi possível salvar.');
-    }
+    if (!response.ok) throw new Error(Object.values(result.errors ?? {}).flat().join(' ') || result.message || 'Não foi possível salvar.');
     return result;
 }
-
-function reset() {
-    editing.value = null;
-    form.value = {
-        name: '', category: '', color: '', unit: 'g', purchased_quantity: '',
-        paid_amount: '', notes: '', project_id: '', planned_quantity: '',
-        used_quantity: '0', available: false,
-    };
-}
-
-function edit(material: Material) {
-    editing.value = material.id;
-    form.value = {
-        name: material.name,
-        category: material.category ?? '',
-        color: material.color ?? '',
-        unit: material.unit,
-        purchased_quantity: material.purchased_quantity,
-        paid_amount: material.paid_amount,
-        notes: material.notes ?? '',
-        project_id: '',
-        planned_quantity: '',
-        used_quantity: '0',
-        available: false,
-    };
-}
-
+function reset() { editing.value = null; usesPackaging.value = false; error.value = ''; form.value = { name: '', category: '', color: '', unit: 'g', purchased_quantity: '', paid_amount: '', presentation_name: '', package_count: '', quantity_per_package: '', price_per_package: '', notes: '' }; }
+function create() { reset(); showForm.value = true; }
+function edit(material: Material) { editing.value = material.id; usesPackaging.value = Boolean(material.presentation_name); form.value = { name: material.name, category: material.category ?? '', color: material.color ?? '', unit: material.unit, purchased_quantity: material.purchased_quantity, paid_amount: material.paid_amount, presentation_name: material.presentation_name ?? '', package_count: material.package_count ? String(material.package_count) : '', quantity_per_package: material.quantity_per_package ?? '', price_per_package: material.price_per_package ?? '', notes: material.notes ?? '' }; showForm.value = true; }
 async function save() {
-    busy.value = true;
-    error.value = '';
-    const { project_id: projectId, planned_quantity: planned, used_quantity: used, available, ...materialData } = form.value;
+    busy.value = true; error.value = '';
+    const data = { ...form.value, ...(usesPackaging.value ? { purchased_quantity: '1', paid_amount: '0' } : { presentation_name: null, package_count: null, quantity_per_package: null, price_per_package: null }) };
     try {
-        if (editing.value) {
-            const result = await api(`/materials/${editing.value}`, 'PUT', materialData);
-            rows.value = rows.value.map((material) => material.id === editing.value ? { ...material, ...result.material } : material);
-            reset();
-            return;
-        }
-
-        const created = await api('/materials', 'POST', materialData);
-        const material: Material = { ...created.material, project_links: [] };
-        rows.value.unshift(material);
-        reset();
-
-        if (projectId) {
-            const link = await saveAssociation(material, {
-                project_id: projectId,
-                planned_quantity: planned,
-                used_quantity: used,
-                available,
-                notes: '',
-            });
-            material.project_links.push(link);
-        }
-    } catch (exception) {
-        error.value = (exception as Error).message;
-    } finally {
-        busy.value = false;
-    }
+        if (editing.value) { const result = await api(`/materials/${editing.value}`, 'PUT', data); rows.value = rows.value.map(material => material.id === editing.value ? { ...material, ...result.material, project_links: material.project_links } : material); }
+        else { const result = await api('/materials', 'POST', data); rows.value.unshift({ ...result.material, project_links: [] }); }
+        showForm.value = false; reset();
+    } catch (exception) { error.value = (exception as Error).message; } finally { busy.value = false; }
 }
-
-function linkDraft(material: Material): LinkDraft {
-    return linkDrafts.value[material.id] ??= {
-        project_id: '', planned_quantity: '', used_quantity: '0', available: false, notes: '',
-    };
+function draft(material: Material): Draft { return linkDrafts.value[material.id] ??= { project_id: '', planned_quantity: '', used_quantity: '', available: false, notes: '' }; }
+async function saveAssociation(material: Material, values: Draft) {
+    const project = props.projects.find(item => String(item.id) === values.project_id);
+    if (!project) throw new Error('Escolha um projeto da sua conta.');
+    const result = await api(`/projects/${project.id}/materials`, 'POST', { material_id: material.id, planned_quantity: values.planned_quantity, used_quantity: values.used_quantity === '' ? null : values.used_quantity, available: values.available, notes: values.notes || null });
+    return { ...result.material, project } as MaterialLink;
 }
-
-async function saveAssociation(material: Material, draft: LinkDraft) {
-    const project = props.projects.find((item) => String(item.id) === draft.project_id);
-    if (!project) throw new Error('Selecione um projeto.');
-    const response = await api(`/projects/${project.id}/materials`, 'POST', {
-        material_id: material.id,
-        planned_quantity: draft.planned_quantity,
-        used_quantity: draft.used_quantity,
-        available: draft.available,
-        notes: draft.notes,
-    });
-    return { ...response.material, project } as Link;
-}
-
-async function saveLink(material: Material, link: Link) {
-    const key = `${material.id}:${link.id}`;
-    savingLink.value = key;
-    error.value = '';
-    try {
-        const updated = await saveAssociation(material, {
-            project_id: String(link.project.id),
-            planned_quantity: link.planned_quantity,
-            used_quantity: link.used_quantity,
-            available: link.available,
-            notes: link.notes ?? '',
-        });
-        material.project_links = material.project_links.map((item) => item.id === link.id ? updated : item);
-    } catch (exception) {
-        error.value = (exception as Error).message;
-    } finally {
-        savingLink.value = null;
-    }
-}
-
-async function attach(material: Material) {
-    const draft = linkDraft(material);
-    const key = `${material.id}:new`;
-    savingLink.value = key;
-    error.value = '';
-    try {
-        const updated = await saveAssociation(material, draft);
-        const current = material.project_links.findIndex((item) => item.project.id === updated.project.id);
-        if (current === -1) material.project_links.push(updated);
-        else material.project_links.splice(current, 1, updated);
-        linkDrafts.value[material.id] = { project_id: '', planned_quantity: '', used_quantity: '0', available: false, notes: '' };
-    } catch (exception) {
-        error.value = (exception as Error).message;
-    } finally {
-        savingLink.value = null;
-    }
-}
-
-async function detach(material: Material, link: Link) {
-    if (Number(link.used_quantity) > 0) return;
-    if (!window.confirm(`Desvincular ${material.name} de ${link.project.name}?`)) return;
-    error.value = '';
-    try {
-        await api(`/projects/${link.project.id}/materials/${link.id}`, 'DELETE');
-        material.project_links = material.project_links.filter((item) => item.id !== link.id);
-    } catch (exception) {
-        error.value = (exception as Error).message;
-    }
-}
-
-async function remove(material: Material) {
-    if (!window.confirm(`Excluir “${material.name}”?`)) return;
-    error.value = '';
-    try {
-        await api(`/materials/${material.id}`, 'DELETE');
-        rows.value = rows.value.filter((row) => row.id !== material.id);
-    } catch (exception) {
-        error.value = (exception as Error).message;
-    }
-}
-
-const money = (value: string) => {
-    const [whole, fraction = '00'] = value.split('.');
-    return `R$ ${Number(whole).toLocaleString('pt-BR')},${fraction.padEnd(2, '0').slice(0, 2)}`;
-};
+async function attach(material: Material) { const values = draft(material); savingLink.value = `${material.id}:new`; error.value = ''; try { const link = await saveAssociation(material, values); const index = material.project_links.findIndex(item => item.id === link.id); if (index < 0) material.project_links.push(link); else material.project_links.splice(index, 1, link); linkDrafts.value[material.id] = { project_id: '', planned_quantity: '', used_quantity: '', available: false, notes: '' }; } catch (exception) { error.value = (exception as Error).message; } finally { savingLink.value = null; } }
+async function saveLink(material: Material, link: MaterialLink) { savingLink.value = `${material.id}:${link.id}`; error.value = ''; try { const updated = await saveAssociation(material, { project_id: String(link.project.id), planned_quantity: link.planned_quantity, used_quantity: link.used_quantity ?? '', available: link.available, notes: link.notes ?? '' }); material.project_links = material.project_links.map(item => item.id === link.id ? { ...updated, id: link.id } : item); } catch (exception) { error.value = (exception as Error).message; } finally { savingLink.value = null; } }
+async function detach(material: Material, link: MaterialLink) { if (link.used_quantity !== null) return; if (!window.confirm(`Desvincular ${material.name} de ${link.project.name}?`)) return; error.value = ''; try { await api(`/projects/${link.project.id}/materials/${link.id}`, 'DELETE'); material.project_links = material.project_links.filter(item => item.id !== link.id); } catch (exception) { error.value = (exception as Error).message; } }
+async function remove(material: Material) { if (!window.confirm(`Excluir “${material.name}” do catálogo?`)) return; error.value = ''; try { await api(`/materials/${material.id}`, 'DELETE'); rows.value = rows.value.filter(row => row.id !== material.id); } catch (exception) { error.value = (exception as Error).message; } }
+const money = (value: string) => { const [whole, fraction = '00'] = value.split('.'); return `R$ ${Number(whole).toLocaleString('pt-BR')},${fraction.padEnd(2, '0').slice(0, 2)}`; };
 const unitName = (unit: string) => ({ g: 'g', m: 'm', unit: 'unidades' }[unit] ?? unit);
+const packageDescription = (material: Material) => material.presentation_name ? `${material.package_count} ${material.presentation_name}(s) · ${material.quantity_per_package} ${unitName(material.unit)} por embalagem` : `${material.purchased_quantity} ${unitName(material.unit)} adquiridos`;
 </script>
 
 <template>
     <Head title="Materiais" />
     <AuthenticatedLayout>
-        <template #header><h2 class="text-xl font-semibold text-[#252329]">Materiais</h2></template>
-        <main class="min-h-screen bg-[#F8F5EF] px-4 py-8">
-            <div class="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[.9fr_1.1fr]">
-                <form class="h-fit space-y-4 rounded-2xl bg-white p-6 shadow-sm" @submit.prevent="save">
-                    <div>
-                        <p class="text-xs uppercase tracking-widest text-[#6D5485]">Seu ateliê</p>
-                        <h1 class="mt-1 text-xl font-semibold">{{ editing ? 'Editar material' : 'Cadastrar material' }}</h1>
+        <main class="mx-auto max-w-7xl space-y-7 px-4 py-8 sm:px-6 lg:px-8">
+            <PageHeading title="Seu catálogo de materiais" description="Registre o que comprou e associe aos projetos. O Fio Flow ajuda a estimar o custo sem exigir controle de estoque completo." eyebrow="Fios, cores e ideias">
+                <template #actions><button class="min-h-12 rounded-xl bg-[#60408C] px-5 py-3 font-semibold text-white hover:bg-[#503477]" @click="create">＋ Adicionar material</button></template>
+            </PageHeading>
+            <HelpNote tone="sun"><p>Se comprou dois novelos com 400 metros cada, informe “2 novelos”, “400 metros por embalagem” e o preço de cada novelo. O catálogo calcula 800 metros no total e o custo proporcional para cada projeto.</p><p class="mt-2">Escolha gramas, metros ou unidades conforme a informação da embalagem. Não convertemos peso em comprimento sem uma equivalência conhecida.</p></HelpNote>
+            <p v-if="error" role="alert" class="rounded-2xl bg-red-50 p-4 text-sm text-red-900">{{ error }}</p>
+            <section v-if="rows.length" class="grid gap-4 lg:grid-cols-2">
+                <article v-for="(material,index) in rows" :key="material.id" class="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-black/5">
+                    <div class="p-5 sm:p-6" :class="['bg-[#EEE6FA]','bg-[#E8EFE8]','bg-[#F6E5D8]','bg-[#FAF0CE]'][index%4]">
+                        <div class="flex items-start justify-between gap-3"><span class="grid h-12 w-12 place-items-center rounded-2xl bg-white/70 font-display text-xl font-semibold">{{ material.color ? material.color.slice(0,1).toUpperCase() : '〰' }}</span><div class="flex gap-2"><button class="min-h-10 rounded-xl bg-white/70 px-3 text-sm font-semibold hover:bg-white" @click="edit(material)">Editar</button><button class="min-h-10 rounded-xl px-3 text-sm font-semibold text-stone-700 hover:bg-white/70" @click="remove(material)">Remover</button></div></div>
+                        <p class="mt-4 text-xs font-bold uppercase tracking-wider text-stone-700">{{ material.category || 'Material' }} <span v-if="material.color">· {{ material.color }}</span></p><h2 class="mt-1 font-display text-2xl font-semibold">{{ material.name }}</h2><p class="mt-2 text-sm">{{ packageDescription(material) }}</p><p v-if="material.presentation_name" class="mt-1 text-sm">{{ money(material.price_per_package || '0.00') }} por {{ material.presentation_name }} · {{ material.purchased_quantity }} {{ unitName(material.unit) }} totais</p><p v-else class="mt-1 text-sm">Valor pago no total: <strong>{{ money(material.paid_amount) }}</strong></p>
                     </div>
-                    <label class="block text-sm">Nome<input v-model="form.name" required class="mt-1 w-full rounded-xl border-stone-300"></label>
-                    <div class="grid grid-cols-2 gap-3">
-                        <label class="text-sm">Unidade
-                            <select v-model="form.unit" :disabled="Boolean(editingHasLinks)" class="mt-1 w-full rounded-xl border-stone-300 disabled:bg-stone-100">
-                                <option value="g">Gramas</option><option value="m">Metros</option><option value="unit">Unidades</option>
-                            </select>
-                        </label>
-                        <label class="text-sm">Quantidade comprada<input v-model="form.purchased_quantity" required type="number" min="0.001" step="0.001" class="mt-1 w-full rounded-xl border-stone-300"></label>
-                        <label class="text-sm">Valor pago (R$)<input v-model="form.paid_amount" required type="number" min="0" step="0.01" class="mt-1 w-full rounded-xl border-stone-300"></label>
-                        <label class="text-sm">Categoria<input v-model="form.category" class="mt-1 w-full rounded-xl border-stone-300"></label>
-                    </div>
-                    <p v-if="editingHasLinks" class="text-xs text-stone-500">A unidade fica fixa enquanto o material estiver associado a projetos.</p>
-                    <label class="block text-sm">Cor<input v-model="form.color" class="mt-1 w-full rounded-xl border-stone-300"></label>
-                    <label class="block text-sm">Observações<textarea v-model="form.notes" class="mt-1 w-full rounded-xl border-stone-300"></textarea></label>
-                    <div v-if="!editing" class="rounded-xl bg-[#F8F5EF] p-4">
-                        <label class="block text-sm">Adicionar a projeto (opcional)
-                            <select v-model="form.project_id" class="mt-1 w-full rounded-xl border-stone-300">
-                                <option value="">Sem vínculo</option><option v-for="project in props.projects" :key="project.id" :value="String(project.id)">{{ project.name }}</option>
-                            </select>
-                        </label>
-                        <div v-if="form.project_id" class="mt-3 grid grid-cols-2 gap-3">
-                            <label class="text-xs">Quantidade planejada<input v-model="form.planned_quantity" required type="number" min="0.001" step="0.001" class="mt-1 w-full rounded-lg border-stone-300"></label>
-                            <label class="text-xs">Utilizada<input v-model="form.used_quantity" type="number" min="0" step="0.001" class="mt-1 w-full rounded-lg border-stone-300"></label>
-                            <label class="col-span-2 flex items-center gap-2 text-sm"><input v-model="form.available" type="checkbox" class="rounded">Material disponível</label>
-                        </div>
-                    </div>
-                    <p v-if="error" role="alert" class="rounded-xl bg-red-50 p-3 text-sm text-red-900">{{ error }}</p>
-                    <div class="flex gap-2">
-                        <button :disabled="busy" class="min-h-11 rounded-xl bg-[#252329] px-5 py-3 font-medium text-white disabled:opacity-50">{{ busy ? 'Salvando…' : editing ? 'Salvar alterações' : 'Salvar material' }}</button>
-                        <button v-if="editing" type="button" class="min-h-11 rounded-xl px-4 py-3" @click="reset">Cancelar</button>
-                    </div>
-                    <p class="text-xs leading-5 text-stone-500">Disponibilidade é um apoio simples à preparação, não um inventário contábil.</p>
+                    <details class="p-5 sm:p-6"><summary class="cursor-pointer font-semibold text-[#60408C]">{{ material.project_links.length ? `Projetos associados (${material.project_links.length})` : 'Associar a um projeto' }}</summary>
+                        <div v-if="material.project_links.length" class="mt-4 space-y-3"><article v-for="link in material.project_links" :key="link.id" class="rounded-2xl p-4" :class="link.available?'bg-[#E8EFE8]':'bg-[#F6E5D8]'"><div class="flex flex-wrap items-start justify-between gap-2"><div><h3 class="font-semibold">{{ link.project.name }}</h3><p class="text-xs text-stone-700">Custo por {{ unitName(material.unit) }} congelado para este projeto</p></div><span class="rounded-full bg-white/75 px-3 py-1 text-xs font-semibold">{{ link.available ? 'Separado' : 'Pendente' }}</span></div><div class="mt-3 grid gap-3 sm:grid-cols-2"><label class="text-xs font-medium">Quantidade planejada ({{ unitName(material.unit) }})<input v-model="link.planned_quantity" type="number" min="0.001" step="0.001" class="mt-1 min-h-10 w-full rounded-lg border-stone-300 text-sm"></label><label class="text-xs font-medium">Consumo real ({{ unitName(material.unit) }})<input v-model="link.used_quantity" type="number" min="0" step="0.001" placeholder="Deixe vazio se ainda não sabe" class="mt-1 min-h-10 w-full rounded-lg border-stone-300 text-sm"></label></div><label class="mt-3 flex items-center gap-2 text-sm"><input v-model="link.available" type="checkbox" class="rounded border-stone-400 text-[#60408C]">Material comprado ou separado</label><label class="mt-3 block text-xs">Observação<input v-model="link.notes" class="mt-1 min-h-10 w-full rounded-lg border-stone-300 text-sm"></label><div class="mt-3 grid gap-2 rounded-xl bg-white/70 p-3 text-sm sm:grid-cols-2"><p>Custo planejado <strong class="block">{{ money(link.planned_cost_snapshot) }}</strong></p><p>Custo real <strong class="block">{{ link.cost_snapshot===null ? 'Aguardando consumo' : money(link.cost_snapshot) }}</strong></p></div><div class="mt-3 flex justify-end gap-2"><button :disabled="savingLink===`${material.id}:${link.id}`" class="min-h-10 rounded-xl bg-[#60408C] px-4 text-sm font-semibold text-white disabled:opacity-50" @click="saveLink(material,link)">{{ savingLink===`${material.id}:${link.id}`?'Salvando…':'Salvar quantidades' }}</button><button :disabled="link.used_quantity!==null" class="min-h-10 rounded-xl px-3 text-sm text-red-900 disabled:opacity-40" @click="detach(material,link)">Desvincular</button></div></article></div>
+                        <p v-else class="mt-3 text-sm leading-6 text-stone-700">Este material ainda não foi planejado em nenhum projeto.</p>
+                        <form v-if="projects.some(project=>!material.project_links.some(link=>link.project.id===project.id))" class="mt-4 grid gap-3 rounded-2xl bg-[#F8F5EF] p-4 sm:grid-cols-2" @submit.prevent="attach(material)"><div class="sm:col-span-2"><label class="text-sm font-medium">Projeto<select v-model="draft(material).project_id" required class="mt-1 min-h-11 w-full rounded-xl border-stone-300"><option value="" disabled>Escolha um projeto da sua conta</option><option v-for="project in projects.filter(p=>!material.project_links.some(link=>link.project.id===p.id))" :key="project.id" :value="project.id">{{ project.name }}</option></select></label></div><label class="text-sm">Quanto pretende usar? ({{ unitName(material.unit) }})<input v-model="draft(material).planned_quantity" required type="number" min="0.001" step="0.001" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><label class="text-sm">Quanto já usou? (opcional)<input v-model="draft(material).used_quantity" type="number" min="0" step="0.001" placeholder="Em branco = não informado" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><label class="flex items-center gap-2 text-sm"><input v-model="draft(material).available" type="checkbox" class="rounded border-stone-400 text-[#60408C]">Tenho o material separado</label><label class="text-sm">Observação<input v-model="draft(material).notes" class="mt-1 min-h-10 w-full rounded-lg border-stone-300"></label><button :disabled="savingLink===`${material.id}:new`" class="min-h-11 rounded-xl bg-[#252329] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">{{ savingLink===`${material.id}:new`?'Salvando…':'Planejar neste projeto' }}</button></form>
+                    </details>
+                    <p v-if="material.notes" class="border-t border-stone-100 px-5 py-4 text-sm text-stone-600">{{ material.notes }}</p>
+                </article>
+            </section>
+            <EmptyState v-else title="Seu catálogo começa com o próximo fio" description="Cadastre gramas, metros ou unidades. Embalagens como novelos e rolos são opcionais: informe a quantidade contida e o sistema calcula os totais para você." icon="〰"><button class="min-h-11 rounded-xl bg-[#60408C] px-5 py-3 font-semibold text-white" @click="create">Adicionar primeiro material</button></EmptyState>
+            <ModalPanel v-model="showForm" :title="editing ? 'Atualizar material' : 'Cadastrar material'" description="Você pode editar o catálogo depois. Os custos já associados a projetos continuarão preservados.">
+                <form class="space-y-5" @submit.prevent="save"><section class="grid gap-4 sm:grid-cols-2"><label class="text-sm font-medium">Nome do material<input v-model="form.name" required placeholder="Ex.: Barroco" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><label class="text-sm">Categoria<input v-model="form.category" placeholder="Fio, linha, acessório" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><label class="text-sm">Cor<input v-model="form.color" placeholder="Ex.: Café" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><label class="text-sm">Unidade de consumo<select v-model="form.unit" :disabled="Boolean(editingHasLinks)" class="mt-1 min-h-11 w-full rounded-xl border-stone-300 disabled:bg-stone-100"><option value="g">Gramas</option><option value="m">Metros</option><option value="unit">Unidades</option></select></label></section>
+                    <label class="flex items-start gap-3 rounded-2xl bg-[#EEE6FA] p-4"><input v-model="usesPackaging" type="checkbox" class="mt-1 rounded border-stone-400 text-[#60408C]"><span><strong class="block text-sm">Informar embalagem comercial</strong><span class="mt-1 block text-xs leading-5 text-stone-700">Use quando a embalagem mostra o conteúdo por novelo, rolo, pacote ou unidade.</span></span></label>
+                    <section v-if="usesPackaging" class="grid gap-4 rounded-2xl bg-[#F8F5EF] p-4 sm:grid-cols-2"><label class="text-sm">Tipo de embalagem<input v-model="form.presentation_name" required placeholder="Novelo, rolo, pacote" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><label class="text-sm">Quantas comprou?<input v-model="form.package_count" required type="number" min="1" step="1" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><label class="text-sm">Conteúdo por embalagem ({{ unitName(form.unit) }})<input v-model="form.quantity_per_package" required type="number" min="0.001" step="0.001" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><label class="text-sm">Preço de cada embalagem (R$)<input v-model="form.price_per_package" required type="number" min="0" step="0.01" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><p class="rounded-xl bg-white/70 p-3 text-sm sm:col-span-2">Total calculado: <strong>{{ packageTotalQuantity }} {{ unitName(form.unit) }}</strong> por <strong>{{ money(packageTotalPrice) }}</strong>.</p></section>
+                    <section v-else class="grid gap-4 rounded-2xl bg-[#F8F5EF] p-4 sm:grid-cols-2"><label class="text-sm">Quantidade total comprada ({{ unitName(form.unit) }})<input v-model="form.purchased_quantity" required type="number" min="0.001" step="0.001" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><label class="text-sm">Valor pago no total (R$)<input v-model="form.paid_amount" required type="number" min="0" step="0.01" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label></section>
+                    <label class="block text-sm">Observações (opcional)<textarea v-model="form.notes" rows="2" class="mt-1 w-full rounded-xl border-stone-300"></textarea></label><p v-if="editingHasLinks" class="rounded-xl bg-[#FAF0CE] p-3 text-sm">A unidade de consumo não pode mudar enquanto há projetos associados. Alterar preço ou embalagem não modifica snapshots já registrados.</p><p v-if="error" role="alert" class="rounded-xl bg-red-50 p-3 text-sm text-red-900">{{ error }}</p><div class="flex justify-end gap-2"><button type="button" class="min-h-11 rounded-xl px-4" @click="showForm=false">Cancelar</button><button :disabled="busy" class="min-h-11 rounded-xl bg-[#60408C] px-5 py-3 font-semibold text-white disabled:opacity-50">{{ busy?'Salvando…':editing?'Salvar material':'Adicionar material' }}</button></div>
                 </form>
-
-                <section class="space-y-4">
-                    <h2 class="font-semibold">Materiais cadastrados ({{ rows.length }})</h2>
-                    <article v-for="material in rows" :key="material.id" class="space-y-4 rounded-2xl bg-white p-5 shadow-sm">
-                        <div class="flex justify-between gap-3">
-                            <div>
-                                <h3 class="font-semibold">{{ material.name }}</h3>
-                                <p class="text-sm text-stone-600">{{ material.purchased_quantity }} {{ unitName(material.unit) }} · {{ money(material.paid_amount) }} · {{ material.color || 'sem cor' }}</p>
-                                <p v-if="material.category" class="text-xs text-stone-500">{{ material.category }}</p>
-                            </div>
-                            <span class="h-fit rounded-full bg-[#9BAF9C]/30 px-3 py-1 text-xs">{{ material.project_links.length ? 'Em uso' : 'Disponível' }}</span>
-                        </div>
-
-                        <div v-for="link in material.project_links" :key="link.id" class="space-y-3 rounded-xl bg-[#F8F5EF] p-4">
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <h4 class="font-medium">{{ link.project.name }}</h4>
-                                <span class="rounded-full px-3 py-1 text-xs" :class="link.available ? 'bg-[#9BAF9C]/40' : 'bg-[#D99F78]/40'">{{ link.available ? 'Disponível' : 'Pendente' }}</span>
-                            </div>
-                            <div class="grid grid-cols-2 gap-3">
-                                <label class="text-xs">Quantidade planejada<input v-model="link.planned_quantity" type="number" min="0.001" step="0.001" class="mt-1 w-full rounded-lg border-stone-300"></label>
-                                <label class="text-xs">Quantidade utilizada<input v-model="link.used_quantity" type="number" min="0" step="0.001" class="mt-1 w-full rounded-lg border-stone-300"></label>
-                                <label class="col-span-2 flex items-center gap-2 text-sm"><input v-model="link.available" type="checkbox" class="rounded">Material disponível</label>
-                            </div>
-                            <p class="text-sm text-stone-700">Custo proporcional registrado: <strong>{{ money(link.cost_snapshot) }}</strong></p>
-                            <label class="block text-xs">Observações da associação<textarea v-model="link.notes" class="mt-1 w-full rounded-lg border-stone-300"></textarea></label>
-                            <div class="flex flex-wrap gap-2">
-                                <button :disabled="savingLink === `${material.id}:${link.id}`" class="min-h-10 rounded-lg bg-[#252329] px-4 text-sm text-white disabled:opacity-50" @click="saveLink(material, link)">Salvar uso e disponibilidade</button>
-                                <button :disabled="Number(link.used_quantity) > 0" class="min-h-10 rounded-lg px-3 text-sm text-red-800 disabled:cursor-not-allowed disabled:opacity-40" :title="Number(link.used_quantity) > 0 ? 'Registros com consumo preservam seu histórico' : 'Desvincular material'" @click="detach(material, link)">Desvincular</button>
-                            </div>
-                        </div>
-
-                        <form v-if="props.projects.some((project) => !material.project_links.some((link) => link.project.id === project.id))" class="grid gap-2 rounded-xl border border-stone-200 p-4 sm:grid-cols-2" @submit.prevent="attach(material)">
-                            <label class="text-xs sm:col-span-2">Associar a outro projeto
-                                <select v-model="linkDraft(material).project_id" required class="mt-1 w-full rounded-lg border-stone-300">
-                                    <option value="" disabled>Selecione um projeto</option>
-                                    <option v-for="project in props.projects.filter((item) => !material.project_links.some((link) => link.project.id === item.id))" :key="project.id" :value="String(project.id)">{{ project.name }}</option>
-                                </select>
-                            </label>
-                            <label class="text-xs">Quantidade planejada<input v-model="linkDraft(material).planned_quantity" required type="number" min="0.001" step="0.001" class="mt-1 w-full rounded-lg border-stone-300"></label>
-                            <label class="text-xs">Quantidade utilizada<input v-model="linkDraft(material).used_quantity" type="number" min="0" step="0.001" class="mt-1 w-full rounded-lg border-stone-300"></label>
-                            <label class="flex items-center gap-2 text-sm sm:col-span-2"><input v-model="linkDraft(material).available" type="checkbox" class="rounded">Material disponível</label>
-                            <label class="text-xs sm:col-span-2">Observações<textarea v-model="linkDraft(material).notes" class="mt-1 w-full rounded-lg border-stone-300"></textarea></label>
-                            <button :disabled="savingLink === `${material.id}:new`" class="min-h-10 rounded-lg bg-[#D4C3EF] px-4 text-sm font-medium disabled:opacity-50 sm:col-span-2">Associar material</button>
-                        </form>
-
-                        <div class="flex gap-2 border-t border-stone-100 pt-3">
-                            <button class="min-h-10 rounded-lg px-3 text-sm hover:bg-stone-100" @click="edit(material)">Editar material</button>
-                            <button :disabled="material.project_links.length > 0" class="min-h-10 rounded-lg px-3 text-sm text-red-800 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40" :title="material.project_links.length ? 'Desvincule materiais sem consumo antes de excluir' : 'Excluir material'" @click="remove(material)">Excluir</button>
-                        </div>
-                    </article>
-                    <p v-if="!rows.length" class="rounded-2xl bg-white p-6 text-sm text-stone-600">Cadastre fios, linhas e outros materiais com a unidade e o valor da compra.</p>
-                </section>
-            </div>
+            </ModalPanel>
         </main>
     </AuthenticatedLayout>
 </template>

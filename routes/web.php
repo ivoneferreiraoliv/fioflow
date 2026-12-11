@@ -34,7 +34,7 @@ Route::get('/dashboard', function (Request $request) {
     $lateProjects = $user->projects()->where('due_at', '<', now()->toDateString())->whereNotIn('status', ['completed', 'cancelled'])->count();
     $lateOrders = $user->orders()->where('due_at', '<', now()->toDateString())->whereNotIn('status', ['completed', 'delivered', 'cancelled'])->count();
     $pendingMaterials = DB::table('project_materials')->join('projects', 'projects.id', '=', 'project_materials.project_id')->where('projects.user_id', $user->id)->whereNotIn('projects.status', ['completed', 'cancelled'])->where('project_materials.available', false)->count();
-    $orders = $user->orders()->with(['customer:id,name', 'projects.steps', 'projects.materialLinks'])->latest()->limit(5)->get()->map(function ($order) {
+    $orders = $user->orders()->with(['customer:id,name', 'projects.steps', 'projects.materialLinks'])->whereNotIn('status', ['cancelled', 'delivered'])->latest()->limit(5)->get()->map(function ($order) {
         $projects = $order->projects->whereNotIn('status', ['cancelled']);
         $total = $projects->sum(fn ($p) => $p->steps->count() * $p->quantity);
         $done = $projects->sum(fn ($p) => $p->steps->sum('completed'));
@@ -44,7 +44,17 @@ Route::get('/dashboard', function (Request $request) {
         return $order;
     });
 
-    return Inertia::render('Dashboard', ['orders' => $orders, 'stats' => ['orders' => $user->orders()->where('status', 'in_progress')->count(), 'projects' => $user->projects()->whereIn('status', ['planned', 'in_progress', 'paused'])->count(), 'due' => $soonProjects + $soonOrders, 'late' => $lateProjects + $lateOrders, 'blocked' => $user->projects()->whereNotIn('status', ['completed', 'cancelled'])->whereHas('materialLinks', fn ($q) => $q->where('available', false))->count(), 'pending_materials' => $pendingMaterials, 'active_session' => $activeSession]]);
+    $projects = $user->projects()->with(['order:id,title', 'steps', 'materialLinks', 'images'])->whereIn('status', ['planned', 'in_progress', 'paused'])->latest()->limit(6)->get()->map(function ($project) {
+        $project->progress = $project->steps->isEmpty() ? null : round($project->steps->sum('completed') / ($project->steps->count() * $project->quantity) * 100, 1);
+        $project->blocked = $project->materialLinks->contains(fn ($link) => ! $link->available);
+        $project->reference_image = $project->images->first() ? route('projects.images.show', [$project, $project->images->first()]) : null;
+        $project->unsetRelation('images');
+
+        return $project;
+    });
+    $recordedSeconds = (int) DB::table('work_sessions')->join('projects', 'projects.id', '=', 'work_sessions.project_id')->where('work_sessions.user_id', $user->id)->where('projects.user_id', $user->id)->whereNotIn('projects.status', ['cancelled'])->where('work_sessions.status', 'completed')->sum('work_sessions.duration_seconds');
+
+    return Inertia::render('Dashboard', ['orders' => $orders, 'projects' => $projects, 'stats' => ['orders' => $user->orders()->whereNotIn('status', ['completed', 'delivered', 'cancelled'])->count(), 'projects' => $user->projects()->whereIn('status', ['planned', 'in_progress', 'paused'])->count(), 'due' => $soonProjects + $soonOrders, 'late' => $lateProjects + $lateOrders, 'blocked' => $user->projects()->whereNotIn('status', ['completed', 'cancelled'])->whereHas('materialLinks', fn ($q) => $q->where('available', false))->count(), 'pending_materials' => $pendingMaterials, 'recorded_seconds' => $recordedSeconds, 'active_session' => $activeSession]]);
 })->middleware(['auth'])->name('dashboard');
 
 Route::middleware('auth')->group(function () {
@@ -54,17 +64,26 @@ Route::middleware('auth')->group(function () {
     Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
     Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
     Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');
+    Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
     Route::put('/orders/{order}', [OrderController::class, 'update'])->name('orders.update');
+    Route::patch('/orders/{order}/projects/{project}/quantity', [OrderController::class, 'updateProjectQuantity'])->name('orders.projects.quantity');
+    Route::post('/orders/{order}/projects', [OrderController::class, 'attachProject'])->name('orders.projects.attach');
     Route::delete('/orders/{order}', [OrderController::class, 'destroy'])->name('orders.destroy');
     Route::get('/projects', [ProjectController::class, 'index'])->name('projects.index');
     Route::post('/projects', [ProjectController::class, 'store'])->name('projects.store');
+    Route::get('/projects/{project}', [ProjectController::class, 'show'])->name('projects.show');
     Route::put('/projects/{project}', [ProjectController::class, 'update'])->name('projects.update');
     Route::delete('/projects/{project}', [ProjectController::class, 'destroy'])->name('projects.destroy');
     Route::post('/projects/{project}/images', [ProjectImageController::class, 'store'])->name('projects.images.store');
     Route::get('/projects/{project}/images/{image}', [ProjectImageController::class, 'show'])->name('projects.images.show');
     Route::delete('/projects/{project}/images/{image}', [ProjectImageController::class, 'destroy'])->name('projects.images.destroy');
     Route::get('/studio', function (Request $request) {
-        return Inertia::render('Workspace/Studio', ['projects' => $request->user()->projects()->whereNotIn('status', ['cancelled'])->get(['id', 'name'])]);
+        $selected = $request->query('project_id');
+        if ($selected !== null) {
+            $selected = $request->user()->projects()->whereKey($selected)->whereNotIn('status', ['cancelled'])->value('id');
+        }
+
+        return Inertia::render('Workspace/Studio', ['projects' => $request->user()->projects()->whereNotIn('status', ['cancelled'])->get(['id', 'name']), 'selectedProjectId' => $selected]);
     })->name('studio');
     Route::post('/projects/{project}/steps', [ProjectStepController::class, 'store'])->name('projects.steps.store');
     Route::put('/projects/{project}/steps/{step}', [ProjectStepController::class, 'update'])->name('projects.steps.update');
@@ -79,6 +98,7 @@ Route::middleware('auth')->group(function () {
     Route::delete('/projects/{project}/materials/{link}', [MaterialController::class, 'detach'])->name('projects.materials.detach');
     Route::get('/pricing', [PricingController::class, 'page'])->name('pricing');
     Route::get('/pricing/calculations', [PricingController::class, 'index'])->name('pricing.calculations.index');
+    Route::post('/pricing/import', [PricingController::class, 'import'])->name('pricing.import');
     Route::post('/pricing/calculations', [PricingController::class, 'store'])->name('pricing.calculations.store');
     Route::put('/pricing/calculations/{calculation}', [PricingController::class, 'update'])->name('pricing.calculations.update');
     Route::get('/studio/sessions', [WorkSessionController::class, 'index'])->name('studio.sessions.index');

@@ -11,11 +11,11 @@ class Material extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['name', 'category', 'color', 'unit', 'purchased_quantity', 'paid_amount', 'notes'];
+    protected $fillable = ['name', 'category', 'color', 'unit', 'purchased_quantity', 'paid_amount', 'presentation_name', 'package_count', 'quantity_per_package', 'price_per_package', 'notes'];
 
     protected function casts(): array
     {
-        return ['purchased_quantity' => 'decimal:3', 'paid_amount' => 'decimal:2'];
+        return ['purchased_quantity' => 'decimal:3', 'paid_amount' => 'decimal:2', 'quantity_per_package' => 'decimal:3', 'price_per_package' => 'decimal:2', 'package_count' => 'integer'];
     }
 
     public function user(): BelongsTo

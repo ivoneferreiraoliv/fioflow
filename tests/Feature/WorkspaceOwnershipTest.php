@@ -109,7 +109,7 @@ it('stores material cost snapshots and calculates suggested prices in cents', fu
     $this->actingAs($user)->put(route('materials.update', $material), ['name' => $material->name, 'unit' => 'm', 'purchased_quantity' => '200.000', 'paid_amount' => '40.00'])->assertSessionHasErrors('unit');
     $this->actingAs($user)->delete(route('projects.materials.detach', [$project, $link]))->assertStatus(409);
     $this->actingAs($user)->delete(route('materials.destroy', $material))->assertStatus(409);
-    $payload = ['name' => 'Bolsa artesanal', 'materials_cost' => '100.00', 'work_seconds' => 0, 'hourly_rate' => '0.00', 'extra_costs' => '0.00', 'method' => 'markup', 'percentage' => '20.00'];
+    $payload = ['name' => 'Bolsa artesanal', 'mode' => 'independent', 'quantity' => 1, 'items' => [['name' => 'Materiais informados', 'quantity' => '1.000', 'unit_price' => '100.000000', 'unit' => 'cost', 'origin' => 'manual', 'is_estimate' => true]], 'work_seconds' => 0, 'hourly_rate' => '0.00', 'extra_costs' => '0.00', 'method' => 'markup', 'percentage' => '20.00'];
     $this->actingAs($user)->post(route('pricing.calculations.store'), $payload)->assertCreated()->assertJsonPath('calculation.suggested_price', '120.00');
     $payload['method'] = 'margin';
     $this->actingAs($user)->post(route('pricing.calculations.store'), $payload)->assertCreated()->assertJsonPath('calculation.suggested_price', '125.00')->assertJsonPath('calculation.estimated_profit', '25.00')->assertJsonPath('calculation.effective_margin', '20.00');

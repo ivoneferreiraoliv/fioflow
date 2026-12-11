@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Order;
 use App\Models\PricingCalculation;
+use App\Models\Project;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -14,31 +17,64 @@ class PricingController extends Controller
 {
     public function page(Request $request): Response
     {
-        $projects = $request->user()->projects()->with(['materialLinks', 'workSessions'])->get()->map(function ($p) {
-            $seconds = (int) $p->workSessions->sum('duration_seconds');
-            foreach ($p->workSessions->where('status', 'running') as $s) {
-                if ($s->running_since) {
-                    $seconds += max(0, now()->getTimestamp() - $s->running_since->getTimestamp());
-                }
-            }$cents = $p->materialLinks->sum(fn ($m) => $this->scaledInt($m->cost_snapshot, 2));
+        $user = $request->user();
+        $projects = $user->projects()->whereNotIn('status', ['cancelled'])->get(['id', 'name', 'quantity', 'status', 'order_id']);
+        $orders = $user->orders()->where('status', '!=', 'cancelled')->get(['id', 'title', 'due_at']);
+        $materials = $user->materials()->get(['id', 'name', 'category', 'color', 'unit', 'purchased_quantity', 'paid_amount'])->map(fn ($material) => [
+            'id' => $material->id,
+            'name' => $material->name,
+            'category' => $material->category,
+            'color' => $material->color,
+            'unit' => $material->unit,
+            'purchased_quantity' => $material->purchased_quantity,
+            'paid_amount' => $material->paid_amount,
+            'unit_price' => $this->unitRate($this->scaledInt((string) $material->paid_amount, 2), $this->scaledInt((string) $material->purchased_quantity, 3)),
+        ]);
+        $calculations = $user->pricingCalculations()->latest()->get()->map(fn ($calculation) => $this->present($calculation));
+        $initialMode = in_array($request->query('mode'), ['independent', 'project', 'order'], true) ? $request->query('mode') : 'independent';
+        $initialProjectId = $initialMode === 'project' && $user->projects()->whereNotIn('status', ['cancelled'])->whereKey($request->query('project_id'))->value('id') ? (int) $request->query('project_id') : null;
+        $initialOrderId = $initialMode === 'order' && $user->orders()->where('status', '!=', 'cancelled')->whereKey($request->query('order_id'))->value('id') ? (int) $request->query('order_id') : null;
 
-            return ['id' => $p->id, 'name' => $p->name, 'materials_cost' => $this->money($cents), 'work_seconds' => $seconds];
-        });
-
-        return Inertia::render('Workspace/Pricing', ['projects' => $projects, 'orders' => $request->user()->orders()->get(['id', 'title']), 'calculations' => $request->user()->pricingCalculations()->latest()->get()->map(fn ($calculation) => $this->present($calculation))]);
+        return Inertia::render('Workspace/Pricing', compact('projects', 'orders', 'materials', 'calculations', 'initialMode', 'initialProjectId', 'initialOrderId'));
     }
 
     public function index(Request $request): JsonResponse
     {
-        return response()->json(['calculations' => $request->user()->pricingCalculations()->with(['project:id,name', 'order:id,title'])->latest()->get()->map(fn ($calculation) => $this->present($calculation))]);
+        return response()->json(['calculations' => $request->user()->pricingCalculations()->latest()->get()->map(fn ($calculation) => $this->present($calculation))]);
+    }
+
+    public function import(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $data = $request->validate([
+            'mode' => ['required', Rule::in(['project', 'order'])],
+            'source_id' => ['required', 'integer'],
+            'basis' => ['required', Rule::in(['planned', 'actual'])],
+        ]);
+
+        if ($data['mode'] === 'project') {
+            $project = $user->projects()->whereNotIn('status', ['cancelled'])->findOrFail($data['source_id']);
+            $source = $this->projectSource($project, $data['basis']);
+            $source['project_id'] = $project->id;
+            $source['order_id'] = null;
+        } else {
+            $order = $user->orders()->where('status', '!=', 'cancelled')->findOrFail($data['source_id']);
+            $source = $this->orderSource($order, $data['basis']);
+            $source['project_id'] = null;
+            $source['order_id'] = $order->id;
+        }
+
+        $source['mode'] = $data['mode'];
+        $source['basis'] = $data['basis'];
+
+        return response()->json(['source' => $source]);
     }
 
     public function store(Request $request): JsonResponse
     {
-        $data = $this->calculate($request);
-        $calc = $request->user()->pricingCalculations()->create($data);
+        $calculation = $request->user()->pricingCalculations()->create($this->calculate($request));
 
-        return response()->json(['calculation' => $this->present($calc)], 201);
+        return response()->json(['calculation' => $this->present($calculation)], 201);
     }
 
     public function update(Request $request, PricingCalculation $calculation): JsonResponse
@@ -46,37 +82,229 @@ class PricingController extends Controller
         abort_unless($calculation->user_id === $request->user()->id, 404);
         $calculation->update($this->calculate($request));
 
-        return response()->json(['calculation' => $this->present($calculation)]);
+        return response()->json(['calculation' => $this->present($calculation->fresh())]);
+    }
+
+    private function projectSource(Project $project, string $basis): array
+    {
+        $project->loadMissing(['materialLinks.material', 'workSessions']);
+        $items = [];
+        $unknown = 0;
+        foreach ($project->materialLinks as $link) {
+            $quantity = $basis === 'planned' ? (string) $link->planned_quantity : $link->used_quantity;
+            if ($quantity === null) {
+                $unknown++;
+
+                continue;
+            }
+            $items[] = $this->sourceItem($link, $project, $basis, $quantity);
+        }
+
+        return [
+            'source_name' => $project->name,
+            'pieces_count' => $project->quantity,
+            'items' => $items,
+            'work_seconds' => (int) $project->workSessions->where('status', 'completed')->sum('duration_seconds'),
+            'unknown_materials' => $unknown,
+            'open_sessions' => $project->workSessions->whereIn('status', ['running', 'paused'])->count(),
+            'cancelled_projects' => 0,
+            'projects' => [['id' => $project->id, 'name' => $project->name, 'quantity' => $project->quantity]],
+        ];
+    }
+
+    private function orderSource(Order $order, string $basis): array
+    {
+        $projects = $order->projects()->whereNotIn('status', ['cancelled'])->with(['materialLinks.material', 'workSessions'])->get();
+        $items = [];
+        $unknown = 0;
+        $seconds = 0;
+        foreach ($projects as $project) {
+            $source = $this->projectSource($project, $basis);
+            $items = [...$items, ...$source['items']];
+            $unknown += $source['unknown_materials'];
+            $seconds += $source['work_seconds'];
+        }
+
+        return [
+            'source_name' => $order->title,
+            'pieces_count' => (int) $projects->sum('quantity'),
+            'items' => $items,
+            'work_seconds' => $seconds,
+            'unknown_materials' => $unknown,
+            'open_sessions' => $projects->sum(fn (Project $project) => $project->workSessions->whereIn('status', ['running', 'paused'])->count()),
+            'cancelled_projects' => $order->projects()->where('status', 'cancelled')->count(),
+            'projects' => $projects->map(fn (Project $project) => ['id' => $project->id, 'name' => $project->name, 'quantity' => $project->quantity])->values(),
+        ];
+    }
+
+    private function sourceItem($link, Project $project, string $basis, string $quantity): array
+    {
+        return [
+            'material_id' => $link->material_id,
+            'project_id' => $project->id,
+            'name' => $link->material->name,
+            'color' => $link->material->color,
+            'unit' => $link->material->unit,
+            'quantity' => $quantity,
+            'unit_price' => (string) $link->unit_cost_snapshot,
+            'origin' => ($project->order_id ? 'order-' : 'project-').$basis,
+            'is_estimate' => $basis === 'planned',
+        ];
     }
 
     private function calculate(Request $request): array
     {
-        $u = $request->user()->id;
-        $d = $request->validate(['name' => ['required', 'string', 'max:255'], 'project_id' => ['nullable', 'integer', Rule::exists('projects', 'id')->where('user_id', $u)], 'order_id' => ['nullable', 'integer', Rule::exists('orders', 'id')->where('user_id', $u)], 'materials_cost' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999'], 'work_seconds' => ['required', 'integer', 'min:0', 'max:315360000'], 'hourly_rate' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999'], 'extra_costs' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999'], 'method' => ['required', Rule::in(['markup', 'margin'])], 'percentage' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999.99'], 'final_price' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999']]);
-        if ($d['method'] === 'margin' && $this->scaledInt($d['percentage'], 2) >= 10_000) {
+        $userId = $request->user()->id;
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'mode' => ['required', Rule::in(['independent', 'project', 'order'])],
+            'project_id' => ['nullable', 'required_if:mode,project', 'integer', Rule::exists('projects', 'id')->where('user_id', $userId)],
+            'order_id' => ['nullable', 'required_if:mode,order', 'integer', Rule::exists('orders', 'id')->where('user_id', $userId)],
+            'basis' => ['nullable', Rule::in(['planned', 'actual'])],
+            'quantity' => ['required', 'integer', 'min:1', 'max:100000'],
+            'items' => ['required', 'array', 'max:100'],
+            'items.*.name' => ['required', 'string', 'max:255'],
+            'items.*.material_id' => ['nullable', 'integer', Rule::exists('materials', 'id')->where('user_id', $userId)],
+            'items.*.project_id' => ['nullable', 'integer', Rule::exists('projects', 'id')->where('user_id', $userId)],
+            'items.*.color' => ['nullable', 'string', 'max:120'],
+            'items.*.unit' => ['nullable', Rule::in(['g', 'm', 'unit', 'cost'])],
+            'items.*.quantity' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:100000'],
+            'items.*.unit_price' => ['required', 'numeric', 'decimal:0,6', 'min:0', 'max:999999999999.999999'],
+            'items.*.origin' => ['required', Rule::in(['manual', 'catalog', 'project-planned', 'project-actual', 'order-planned', 'order-actual', 'legacy'])],
+            'items.*.is_estimate' => ['required', 'boolean'],
+            'work_seconds' => ['required', 'integer', 'min:0', 'max:315360000'],
+            'hourly_rate' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999'],
+            'extra_costs' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999'],
+            'method' => ['required', Rule::in(['markup', 'margin'])],
+            'percentage' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999.99'],
+            'final_price' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999'],
+        ]);
+
+        if ($data['mode'] !== 'project' && ! empty($data['project_id'])) {
+            throw ValidationException::withMessages(['project_id' => 'Uma simulação independente ou de encomenda não deve manter um projeto selecionado.']);
+        }
+        if ($data['mode'] !== 'order' && ! empty($data['order_id'])) {
+            throw ValidationException::withMessages(['order_id' => 'Uma simulação independente ou de projeto não deve manter uma encomenda selecionada.']);
+        }
+        if ($data['mode'] !== 'independent' && empty($data['basis'])) {
+            throw ValidationException::withMessages(['basis' => 'Escolha se deseja usar consumo planejado ou real informado.']);
+        }
+        $this->validateItemOwnership($data, $userId);
+        $items = [];
+        $materialCents = 0;
+        foreach ($data['items'] as $item) {
+            $amount = DB::selectOne('select round(?::numeric * ?::numeric, 2) as amount', [(string) $item['unit_price'], (string) $item['quantity']])->amount;
+            $amountCents = $this->scaledInt((string) $amount, 2);
+            $materialCents += $amountCents;
+            abort_if($materialCents > 999_999_999_999, 422, 'O custo dos materiais excede o limite suportado.');
+            $items[] = [
+                'material_id' => $item['material_id'] ?? null,
+                'project_id' => $item['project_id'] ?? null,
+                'name' => $item['name'],
+                'color' => $item['color'] ?? null,
+                'unit' => $item['unit'] ?? null,
+                'quantity' => $item['quantity'],
+                'unit_price' => $item['unit_price'],
+                'amount' => $this->money($amountCents),
+                'origin' => $item['origin'],
+                'is_estimate' => (bool) $item['is_estimate'],
+            ];
+        }
+
+        $rate = $this->scaledInt((string) $data['hourly_rate'], 2);
+        $extra = $this->scaledInt((string) $data['extra_costs'], 2);
+        $labor = intdiv($rate * (int) $data['work_seconds'] + 1800, 3600);
+        $total = $materialCents + $labor + $extra;
+        abort_if($total > 999_999_999_999, 422, 'O custo total excede o limite suportado.');
+        $basis = $this->scaledInt((string) $data['percentage'], 2);
+        if ($data['method'] === 'margin' && $basis >= 10_000) {
             throw ValidationException::withMessages(['percentage' => 'A margem sobre a venda deve ser inferior a 100%.']);
         }
-        $materials = $this->scaledInt($d['materials_cost'], 2);
-        $rate = $this->scaledInt($d['hourly_rate'], 2);
-        $extra = $this->scaledInt($d['extra_costs'], 2);
-        $labor = intdiv($rate * (int) $d['work_seconds'] + 1800, 3600);
-        $total = $materials + $labor + $extra;
-        abort_if($total > 999_999_999_999, 422, 'O custo total excede o limite suportado.');
-        $basis = $this->scaledInt($d['percentage'], 2);
-        $suggested = $d['method'] === 'markup' ? intdiv($total * (10000 + $basis) + 5000, 10000) : intdiv($total * 10000 + intdiv(10000 - $basis, 2), 10000 - $basis);
+        $suggested = $data['method'] === 'markup' ? intdiv($total * (10_000 + $basis) + 5_000, 10_000) : intdiv($total * 10_000 + intdiv(10_000 - $basis, 2), 10_000 - $basis);
         abort_if($suggested > 999_999_999_999, 422, 'O preço sugerido excede o limite suportado.');
-        $final = array_key_exists('final_price', $d) && $d['final_price'] !== null ? $this->scaledInt($d['final_price'], 2) : $suggested;
+        $final = isset($data['final_price']) && $data['final_price'] !== '' ? $this->scaledInt((string) $data['final_price'], 2) : $suggested;
 
-        return ['name' => $d['name'], 'project_id' => $d['project_id'] ?? null, 'order_id' => $d['order_id'] ?? null, 'materials_cost' => $this->money($materials), 'work_seconds' => $d['work_seconds'], 'hourly_rate' => $this->money($rate), 'extra_costs' => $this->money($extra), 'method' => $d['method'], 'percentage' => $this->money($basis), 'total_cost' => $this->money($total), 'suggested_price' => $this->money($suggested), 'final_price' => $this->money($final)];
+        $quantity = (int) $data['quantity'];
+        $metadata = ['excluded_cancelled_projects' => 0, 'unknown_materials' => 0, 'open_sessions' => 0];
+        if ($data['mode'] === 'project') {
+            $project = $request->user()->projects()->whereNotIn('status', ['cancelled'])->findOrFail($data['project_id']);
+            $quantity = $project->quantity;
+            $source = $this->projectSource($project, (string) $data['basis']);
+            $metadata['unknown_materials'] = $source['unknown_materials'];
+            $metadata['open_sessions'] = $source['open_sessions'];
+        } elseif ($data['mode'] === 'order') {
+            $order = $request->user()->orders()->where('status', '!=', 'cancelled')->findOrFail($data['order_id']);
+            $source = $this->orderSource($order, (string) $data['basis']);
+            $quantity = $source['pieces_count'];
+            $metadata['unknown_materials'] = $source['unknown_materials'];
+            $metadata['open_sessions'] = $source['open_sessions'];
+            $metadata['excluded_cancelled_projects'] = $source['cancelled_projects'];
+            if ($quantity === 0) {
+                throw ValidationException::withMessages(['order_id' => 'Esta encomenda não tem projetos ativos para precificar.']);
+            }
+        }
+
+        return [
+            'name' => $data['name'],
+            'mode' => $data['mode'],
+            'project_id' => $data['mode'] === 'project' ? $data['project_id'] : null,
+            'order_id' => $data['mode'] === 'order' ? $data['order_id'] : null,
+            'quantity' => max(1, $quantity),
+            'items' => $items,
+            'metadata' => $metadata,
+            'materials_cost' => $this->money($materialCents),
+            'work_seconds' => (int) $data['work_seconds'],
+            'hourly_rate' => $this->money($rate),
+            'extra_costs' => $this->money($extra),
+            'method' => $data['method'],
+            'percentage' => $this->money($basis),
+            'total_cost' => $this->money($total),
+            'suggested_price' => $this->money($suggested),
+            'final_price' => $this->money($final),
+        ];
     }
 
-    private function scaledInt(string|int|float $value, int $scale): int
+    private function validateItemOwnership(array $data, int $userId): void
     {
-        $raw = (string) $value;
-        abort_unless(preg_match('/^(\d+)(?:\.(\d+))?$/', $raw, $m), 422, 'Use valores decimais sem notação exponencial.');
-        $fraction = substr(str_pad($m[2] ?? '', $scale, '0'), 0, $scale);
+        $seen = [];
+        foreach ($data['items'] as $index => $item) {
+            if (isset($item['project_id'])) {
+                if ($data['mode'] === 'project' && (int) $item['project_id'] !== (int) $data['project_id']) {
+                    throw ValidationException::withMessages(["items.$index.project_id" => 'Os materiais desta simulação precisam pertencer ao projeto selecionado.']);
+                }
+                if ($data['mode'] === 'order' && ! Project::query()->where('id', $item['project_id'])->where('user_id', $userId)->where('order_id', $data['order_id'])->exists()) {
+                    throw ValidationException::withMessages(["items.$index.project_id" => 'Este projeto não faz parte da encomenda selecionada.']);
+                }
+                if ($data['mode'] === 'independent') {
+                    throw ValidationException::withMessages(["items.$index.project_id" => 'Uma simulação independente não deve importar projeto.']);
+                }
+            }
+            if (isset($item['material_id'])) {
+                $key = ($item['project_id'] ?? 'manual').':'.$item['material_id'];
+                if (isset($seen[$key])) {
+                    throw ValidationException::withMessages(["items.$index.material_id" => 'Este material já aparece nesta composição. Edite a linha existente para evitar dupla contagem.']);
+                }
+                $seen[$key] = true;
+            }
+        }
+    }
 
-        return ((int) $m[1]) * (10 ** $scale) + (int) $fraction;
+    private function unitRate(int $cents, int $quantityMilli): string
+    {
+        if ($quantityMilli <= 0) {
+            return '0.000000';
+        }
+        $rateMicros = intdiv($cents * 10_000_000 + intdiv($quantityMilli, 2), $quantityMilli);
+
+        return intdiv($rateMicros, 1_000_000).'.'.str_pad((string) ($rateMicros % 1_000_000), 6, '0', STR_PAD_LEFT);
+    }
+
+    private function scaledInt(string $value, int $scale): int
+    {
+        preg_match('/^(\d+)(?:\.(\d+))?$/', $value, $parts);
+        $fraction = substr(str_pad($parts[2] ?? '', $scale, '0'), 0, $scale);
+
+        return ((int) $parts[1]) * (10 ** $scale) + (int) $fraction;
     }
 
     private function money(int $cents): string

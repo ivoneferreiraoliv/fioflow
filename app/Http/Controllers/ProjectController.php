@@ -28,6 +28,34 @@ class ProjectController extends Controller
         return Inertia::render('Workspace/Projects', ['projects' => $projects, 'orders' => $request->user()->orders()->get(['id', 'title']), 'filters' => ['q' => $request->string('q')->toString(), 'status' => $status]]);
     }
 
+    public function show(Request $request, Project $project): Response
+    {
+        abort_unless($project->user_id === $request->user()->id, 404);
+        $project->load(['steps', 'order.customer', 'materialLinks.material', 'images', 'workSessions' => fn ($query) => $query->latest()->limit(10)]);
+        $project->progress = $project->steps->isEmpty() ? null : round($project->steps->sum('completed') / ($project->steps->count() * $project->quantity) * 100, 1);
+        $project->blocked = $project->status !== 'cancelled' && $project->materialLinks->contains(fn ($link) => ! $link->available);
+        $project->materials_planned_cost = $this->money($project->materialLinks->sum(fn ($link) => $this->toCents((string) $link->planned_cost_snapshot)));
+        $project->materials_actual_cost = $this->money($project->materialLinks->sum(fn ($link) => $link->cost_snapshot === null ? 0 : $this->toCents((string) $link->cost_snapshot)));
+        $project->unknown_material_consumption = $project->materialLinks->whereNull('used_quantity')->count();
+        $project->work_seconds = $project->workSessions->where('status', 'completed')->sum('duration_seconds');
+        $project->reference_images = $project->images->map(fn ($image) => ['id' => $image->id, 'url' => route('projects.images.show', [$project, $image])]);
+        $project->unsetRelation('images');
+
+        return Inertia::render('Workspace/ProjectDetail', ['project' => $project, 'materials' => $request->user()->materials()->get(['id', 'name', 'unit', 'color', 'purchased_quantity', 'paid_amount']), 'orders' => $request->user()->orders()->get(['id', 'title'])]);
+    }
+
+    private function toCents(string $value): int
+    {
+        preg_match('/^(\d+)(?:\.(\d{1,2}))?$/', $value, $parts);
+
+        return ((int) $parts[1]) * 100 + (int) str_pad($parts[2] ?? '', 2, '0');
+    }
+
+    private function money(int $cents): string
+    {
+        return intdiv($cents, 100).'.'.str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request);
