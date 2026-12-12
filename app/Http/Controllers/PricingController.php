@@ -162,7 +162,7 @@ class PricingController extends Controller
             'order_id' => ['nullable', 'required_if:mode,order', 'integer', Rule::exists('orders', 'id')->where('user_id', $userId)],
             'basis' => ['nullable', Rule::in(['planned', 'actual'])],
             'quantity' => ['required', 'integer', 'min:1', 'max:100000'],
-            'items' => ['required', 'array', 'max:100'],
+            'items' => ['present', 'array', 'max:100'],
             'items.*.name' => ['required', 'string', 'max:255'],
             'items.*.material_id' => ['nullable', 'integer', Rule::exists('materials', 'id')->where('user_id', $userId)],
             'items.*.project_id' => ['nullable', 'integer', Rule::exists('projects', 'id')->where('user_id', $userId)],
@@ -225,7 +225,7 @@ class PricingController extends Controller
         $final = isset($data['final_price']) && $data['final_price'] !== '' ? $this->scaledInt((string) $data['final_price'], 2) : $suggested;
 
         $quantity = (int) $data['quantity'];
-        $metadata = ['excluded_cancelled_projects' => 0, 'unknown_materials' => 0, 'open_sessions' => 0];
+        $metadata = ['excluded_cancelled_projects' => 0, 'unknown_materials' => 0, 'open_sessions' => 0, 'basis' => $data['basis'] ?? null];
         if ($data['mode'] === 'project') {
             $project = $request->user()->projects()->whereNotIn('status', ['cancelled'])->findOrFail($data['project_id']);
             $quantity = $project->quantity;

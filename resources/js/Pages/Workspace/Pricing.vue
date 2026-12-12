@@ -53,13 +53,13 @@ function centsText(cents: bigint): string {
 }
 function lineCents(line: Line): bigint { const product = scaled(line.unit_price, 6) * scaled(line.quantity, 3); return (product + 5_000_000n) / 10_000_000n; }
 const materialsCents = computed(() => items.value.reduce((total, line) => total + lineCents(line), 0n));
-const laborCents = computed(() => (scaled(form.value.hourly_rate, 2) * BigInt(workSeconds.value) + 1800n) / 3600n);
+const laborCents = computed(() => (scaled(form.value.hourly_rate, 2) * BigInt(Math.trunc(workSeconds.value) || 0) + 1800n) / 3600n);
 const extraCents = computed(() => scaled(form.value.extra_costs, 2));
 const totalCents = computed(() => materialsCents.value + laborCents.value + extraCents.value);
 const percentageBasis = computed(() => scaled(form.value.percentage, 2));
 const percentageInvalid = computed(() => form.value.method === 'margin' && percentageBasis.value >= 10000n);
 const suggestedCents = computed(() => percentageInvalid.value ? 0n : form.value.method === 'margin' ? (totalCents.value * 10000n + (10000n - percentageBasis.value) / 2n) / (10000n - percentageBasis.value || 1n) : (totalCents.value * (10000n + percentageBasis.value) + 5000n) / 10000n);
-const finalCents = computed(() => form.value.final_price.trim() ? scaled(form.value.final_price, 2) : suggestedCents.value);
+const finalCents = computed(() => String(form.value.final_price).trim() ? scaled(form.value.final_price, 2) : suggestedCents.value);
 const profitCents = computed(() => finalCents.value - totalCents.value);
 const effectiveMargin = computed(() => {
     if (finalCents.value === 0n) return '0,00';
@@ -71,7 +71,7 @@ const effectiveMargin = computed(() => {
 });
 const workSeconds = computed(() => Number(form.value.work_hours || 0) * 3600 + Number(form.value.work_minutes || 0) * 60 + Number(form.value.work_seconds_remainder || 0));
 const previewBar = computed(() => totalCents.value <= 0n || finalCents.value <= 0n ? 0 : Math.min(100, Number((totalCents.value * 100n) / finalCents.value)));
-const averagePrice = computed(() => form.value.quantity && Number(form.value.quantity) > 1 ? centsText((finalCents.value + BigInt(form.value.quantity) / 2n) / BigInt(form.value.quantity)) : null);
+const averagePrice = computed(() => form.value.quantity && Number(form.value.quantity) > 1 ? centsText((finalCents.value + BigInt(Math.trunc(Number(form.value.quantity))) / 2n) / BigInt(Math.trunc(Number(form.value.quantity)))) : null);
 const selectedOptions = computed(() => mode.value === 'project' ? props.projects : props.orders);
 const selectedOptionLabel = computed(() => mode.value === 'project' ? 'Projeto' : 'Encomenda');
 const dirty = computed(() => items.value.length > 0 || workSeconds.value > 0 || Boolean(source.value));
@@ -120,7 +120,7 @@ function addCatalogMaterial() {
     items.value.push({ material_id: material.id, project_id: null, name: material.name, color: material.color, unit: material.unit, quantity: '1.000', unit_price: material.unit_price, origin: 'catalog', is_estimate: true }); selectedMaterialId.value = ''; error.value = '';
 }
 function addManualItem() {
-    if (!manualName.value.trim() || !manualAmount.value.trim()) { error.value = 'Informe uma descrição e o custo do item.'; return; }
+    if (!manualName.value.trim() || !String(manualAmount.value).trim()) { error.value = 'Informe uma descrição e o custo do item.'; return; }
     items.value.push({ material_id: null, project_id: null, name: manualName.value.trim(), color: null, unit: 'cost', quantity: '1.000', unit_price: manualAmount.value, origin: 'manual', is_estimate: true });
     manualName.value = ''; manualAmount.value = ''; error.value = '';
 }
@@ -132,9 +132,10 @@ function edit(calculation: Calculation) {
     setDuration(calculation.work_seconds); error.value = ''; info.value = 'Valores e itens desta simulação foram salvos como fotografia do momento. Alterar estas linhas não altera os registros do projeto ou do material.';
 }
 async function save() {
+    if (busy.value) return;
     if (mode.value !== 'independent' && !source.value && !selectedCalculation.value) { error.value = `Escolha e importe um ${selectedOptionLabel.value.toLocaleLowerCase('pt-BR')} antes de calcular.`; return; }
     busy.value = true; error.value = '';
-    const payload = { name: form.value.name, mode: mode.value, project_id: mode.value === 'project' ? source.value?.project_id ?? selectedCalculation.value?.project_id : null, order_id: mode.value === 'order' ? source.value?.order_id ?? selectedCalculation.value?.order_id : null, basis: mode.value === 'independent' ? null : basis.value, quantity: Number(form.value.quantity), items: items.value, work_seconds: workSeconds.value, hourly_rate: form.value.hourly_rate || '0.00', extra_costs: form.value.extra_costs || '0.00', method: form.value.method, percentage: form.value.percentage || '0', final_price: form.value.final_price || null };
+    const payload = { name: form.value.name, mode: mode.value, project_id: mode.value === 'project' ? source.value?.project_id ?? selectedCalculation.value?.project_id : null, order_id: mode.value === 'order' ? source.value?.order_id ?? selectedCalculation.value?.order_id : null, basis: mode.value === 'independent' ? null : basis.value, quantity: Number(form.value.quantity), items: items.value, work_seconds: workSeconds.value, hourly_rate: form.value.hourly_rate || '0.00', extra_costs: form.value.extra_costs || '0.00', method: form.value.method, percentage: form.value.percentage || '0', final_price: form.value.final_price === '' ? null : form.value.final_price };
     const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content;
     try {
         const response = await fetch(selectedCalculation.value ? `/pricing/calculations/${selectedCalculation.value.id}` : '/pricing/calculations', { method: selectedCalculation.value ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': token ?? '' }, body: JSON.stringify(payload) });
@@ -202,7 +203,7 @@ onMounted(() => {
                         <div class="mt-5 rounded-2xl bg-[#F8F5EF] p-4 text-[#252329]"><p class="text-xs font-bold uppercase tracking-widest text-[#60408C]">Preço sugerido</p><p class="mt-1 font-display text-3xl font-semibold">{{ centsText(suggestedCents) }}</p><div class="mt-3 flex h-5 overflow-hidden rounded-full" role="img" :aria-label="`Composição sugerida: ${previewBar}% custos e o restante lucro estimado`"><div class="bg-[#A78BDB]" :style="{width:`${previewBar}%`}"/><div class="flex-1 bg-[#F2CF70]"/></div><div class="mt-2 flex flex-wrap justify-between gap-2 text-xs"><span>Custos {{ previewBar }}%</span><span>Lucro estimado {{ centsText(suggestedCents-totalCents) }}</span></div></div>
                         <label class="mt-4 block text-sm">Preço final escolhido por você (opcional)<input v-model="form.final_price" type="number" min="0" step="0.01" class="mt-1 min-h-11 w-full rounded-xl border-0 bg-white px-3 text-[#252329]" placeholder="Usar preço sugerido"><span class="mt-1 block text-xs text-white/70">Você pode escolher outro valor. O lucro e a margem serão recalculados.</span></label>
                         <div class="mt-4 flex justify-between gap-3 text-sm"><span>Lucro com o preço escolhido</span><strong>{{ centsText(profitCents) }}</strong></div><div class="mt-2 flex justify-between gap-3 text-sm"><span>Margem efetiva</span><strong>{{ effectiveMargin }}%</strong></div><p v-if="finalCents<totalCents" class="mt-4 rounded-xl bg-[#F6E5D8] p-3 text-sm font-semibold text-[#603D2D]">Este preço está abaixo dos custos informados.</p><p v-if="averagePrice" class="mt-3 rounded-xl bg-white/10 p-3 text-sm">Média: <strong>{{ averagePrice }} por peça</strong>. Peças diferentes podem ter preços diferentes.</p>
-                        <div v-if="info" role="status" class="mt-4 rounded-xl bg-white/10 p-3 text-xs leading-5 text-white/85">{{ info }}</div><div v-if="error" role="alert" class="mt-4 rounded-xl bg-red-100 p-3 text-sm text-red-950">{{ error }}</div><p v-if="percentageInvalid" role="alert" class="mt-4 rounded-xl bg-[#F6E5D8] p-3 text-sm text-[#603D2D]">A margem precisa ser menor que 100%.</p><button :disabled="busy || percentageInvalid" class="mt-5 min-h-12 w-full rounded-xl bg-[#A78BDB] px-5 py-3 font-semibold text-[#252329] disabled:opacity-50">{{ busy?'Salvando e calculando…':selectedCalculation?'Atualizar simulação':'Calcular e salvar' }}</button>
+                        <div v-if="info" role="status" class="mt-4 rounded-xl bg-white/10 p-3 text-xs leading-5 text-white/85">{{ info }}</div><div v-if="error" role="alert" class="mt-4 rounded-xl bg-red-100 p-3 text-sm text-red-950">{{ error }}</div><p v-if="percentageInvalid" role="alert" class="mt-4 rounded-xl bg-[#F6E5D8] p-3 text-sm text-[#603D2D]">A margem precisa ser menor que 100%.</p><button type="button" @click="save" :disabled="busy || percentageInvalid" class="mt-5 min-h-12 w-full rounded-xl bg-[#A78BDB] px-5 py-3 font-semibold text-[#252329] disabled:opacity-50">{{ busy?'Salvando e calculando…':selectedCalculation?'Atualizar simulação':'Calcular e salvar' }}</button>
                     </section>
 
                     <section class="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/5 sm:p-6"><div class="flex items-center justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-widest text-[#60408C]">Seu histórico</p><h2 class="mt-1 font-display text-xl font-semibold">Simulações salvas</h2></div><span class="rounded-full bg-[#EEE6FA] px-3 py-1 text-sm">{{ rows.length }}</span></div><p v-if="!rows.length" class="mt-3 text-sm text-stone-700">Depois de calcular, suas simulações aparecerão aqui com os itens e valores daquele momento.</p><button v-for="calculation in rows" :key="calculation.id" class="mt-3 w-full rounded-2xl bg-[#F8F5EF] p-4 text-left hover:bg-[#EEE6FA]" :class="{ 'ring-2 ring-[#60408C]': selectedCalculation?.id===calculation.id }" @click="edit(calculation)"><span class="flex items-start justify-between gap-3"><span><strong class="block">{{ calculation.name }}</strong><small class="mt-1 block text-stone-600">{{ calculation.mode==='independent'?'Independente':calculation.mode==='project'?'Por projeto':'Por encomenda' }} · {{ calculation.quantity }} {{ calculation.quantity===1?'peça':'peças' }}</small></span><strong class="shrink-0">{{ brl(calculation.final_price) }}</strong></span></button></section>
