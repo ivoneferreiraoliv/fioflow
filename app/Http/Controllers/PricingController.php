@@ -20,7 +20,7 @@ class PricingController extends Controller
         $user = $request->user();
         $projects = $user->projects()->whereNotIn('status', ['cancelled'])->get(['id', 'name', 'quantity', 'status', 'order_id']);
         $orders = $user->orders()->where('status', '!=', 'cancelled')->get(['id', 'title', 'due_at']);
-        $materials = $user->materials()->get(['id', 'name', 'category', 'color', 'unit', 'purchased_quantity', 'paid_amount'])->map(fn ($material) => [
+        $materials = $user->materials()->get(['id', 'name', 'category', 'color', 'unit', 'purchased_quantity', 'paid_amount', 'presentation_name', 'quantity_per_package', 'price_per_package'])->map(fn ($material) => [
             'id' => $material->id,
             'name' => $material->name,
             'category' => $material->category,
@@ -28,12 +28,17 @@ class PricingController extends Controller
             'unit' => $material->unit,
             'purchased_quantity' => $material->purchased_quantity,
             'paid_amount' => $material->paid_amount,
-            'unit_price' => $this->unitRate($this->scaledInt((string) $material->paid_amount, 2), $this->scaledInt((string) $material->purchased_quantity, 3)),
+            'presentation_name' => $material->presentation_name,
+            'quantity_per_package' => $material->quantity_per_package,
+            'price_per_package' => $material->price_per_package,
+            'unit_price' => $this->unitRate($this->scaledInt($material->referencePrice(), 2), $this->scaledInt($material->referenceQuantity(), 3)),
         ]);
         $calculations = $user->pricingCalculations()->latest()->get()->map(fn ($calculation) => $this->present($calculation));
         $initialMode = in_array($request->query('mode'), ['independent', 'project', 'order'], true) ? $request->query('mode') : 'independent';
-        $initialProjectId = $initialMode === 'project' && $user->projects()->whereNotIn('status', ['cancelled'])->whereKey($request->query('project_id'))->value('id') ? (int) $request->query('project_id') : null;
-        $initialOrderId = $initialMode === 'order' && $user->orders()->where('status', '!=', 'cancelled')->whereKey($request->query('order_id'))->value('id') ? (int) $request->query('order_id') : null;
+        $projectId = filter_var($request->query('project_id'), FILTER_VALIDATE_INT);
+        $orderId = filter_var($request->query('order_id'), FILTER_VALIDATE_INT);
+        $initialProjectId = $projectId && $initialMode === 'project' && $user->projects()->whereNotIn('status', ['cancelled'])->whereKey($projectId)->value('id') ? $projectId : null;
+        $initialOrderId = $orderId && $initialMode === 'order' && $user->orders()->where('status', '!=', 'cancelled')->whereKey($orderId)->value('id') ? $orderId : null;
 
         return Inertia::render('Workspace/Pricing', compact('projects', 'orders', 'materials', 'calculations', 'initialMode', 'initialProjectId', 'initialOrderId'));
     }
@@ -80,12 +85,12 @@ class PricingController extends Controller
     public function update(Request $request, PricingCalculation $calculation): JsonResponse
     {
         abort_unless($calculation->user_id === $request->user()->id, 404);
-        $calculation->update($this->calculate($request));
+        $calculation->update($this->calculate($request, $calculation));
 
         return response()->json(['calculation' => $this->present($calculation->fresh())]);
     }
 
-    private function projectSource(Project $project, string $basis): array
+    private function projectSource(Project $project, string $basis, string $mode = 'project'): array
     {
         $project->loadMissing(['materialLinks.material', 'workSessions']);
         $items = [];
@@ -97,7 +102,7 @@ class PricingController extends Controller
 
                 continue;
             }
-            $items[] = $this->sourceItem($link, $project, $basis, $quantity);
+            $items[] = $this->sourceItem($link, $project, $basis, $quantity, $mode);
         }
 
         return [
@@ -119,7 +124,7 @@ class PricingController extends Controller
         $unknown = 0;
         $seconds = 0;
         foreach ($projects as $project) {
-            $source = $this->projectSource($project, $basis);
+            $source = $this->projectSource($project, $basis, 'order');
             $items = [...$items, ...$source['items']];
             $unknown += $source['unknown_materials'];
             $seconds += $source['work_seconds'];
@@ -133,11 +138,16 @@ class PricingController extends Controller
             'unknown_materials' => $unknown,
             'open_sessions' => $projects->sum(fn (Project $project) => $project->workSessions->whereIn('status', ['running', 'paused'])->count()),
             'cancelled_projects' => $order->projects()->where('status', 'cancelled')->count(),
-            'projects' => $projects->map(fn (Project $project) => ['id' => $project->id, 'name' => $project->name, 'quantity' => $project->quantity])->values(),
+            'projects' => $projects->map(fn (Project $project) => [
+                'id' => $project->id,
+                'name' => $project->name,
+                'quantity' => $project->quantity,
+                'work_seconds' => (int) $project->workSessions->where('status', 'completed')->sum('duration_seconds'),
+            ])->values(),
         ];
     }
 
-    private function sourceItem($link, Project $project, string $basis, string $quantity): array
+    private function sourceItem($link, Project $project, string $basis, string $quantity, string $mode): array
     {
         return [
             'material_id' => $link->material_id,
@@ -147,12 +157,12 @@ class PricingController extends Controller
             'unit' => $link->material->unit,
             'quantity' => $quantity,
             'unit_price' => (string) $link->unit_cost_snapshot,
-            'origin' => ($project->order_id ? 'order-' : 'project-').$basis,
+            'origin' => $mode.'-'.$basis,
             'is_estimate' => $basis === 'planned',
         ];
     }
 
-    private function calculate(Request $request): array
+    private function calculate(Request $request, ?PricingCalculation $saved = null): array
     {
         $userId = $request->user()->id;
         $data = $request->validate([
@@ -189,7 +199,10 @@ class PricingController extends Controller
         if ($data['mode'] !== 'independent' && empty($data['basis'])) {
             throw ValidationException::withMessages(['basis' => 'Escolha se deseja usar consumo planejado ou real informado.']);
         }
-        $this->validateItemOwnership($data, $userId);
+        $sameSource = $saved && $saved->mode === $data['mode']
+            && (int) $saved->project_id === (int) ($data['project_id'] ?? 0)
+            && (int) $saved->order_id === (int) ($data['order_id'] ?? 0);
+        $this->validateItemOwnership($data, $userId, $sameSource ? $saved : null);
         $items = [];
         $materialCents = 0;
         foreach ($data['items'] as $item) {
@@ -226,7 +239,10 @@ class PricingController extends Controller
 
         $quantity = (int) $data['quantity'];
         $metadata = ['excluded_cancelled_projects' => 0, 'unknown_materials' => 0, 'open_sessions' => 0, 'basis' => $data['basis'] ?? null];
-        if ($data['mode'] === 'project') {
+        if ($sameSource && $data['mode'] !== 'independent') {
+            $quantity = $saved->quantity;
+            $metadata = $saved->metadata ?: $metadata;
+        } elseif ($data['mode'] === 'project') {
             $project = $request->user()->projects()->whereNotIn('status', ['cancelled'])->findOrFail($data['project_id']);
             $quantity = $project->quantity;
             $source = $this->projectSource($project, (string) $data['basis']);
@@ -264,15 +280,16 @@ class PricingController extends Controller
         ];
     }
 
-    private function validateItemOwnership(array $data, int $userId): void
+    private function validateItemOwnership(array $data, int $userId, ?PricingCalculation $saved): void
     {
+        $snapshotProjects = collect($saved?->items ?? [])->pluck('project_id')->filter()->map(fn ($id) => (int) $id);
         $seen = [];
         foreach ($data['items'] as $index => $item) {
             if (isset($item['project_id'])) {
                 if ($data['mode'] === 'project' && (int) $item['project_id'] !== (int) $data['project_id']) {
                     throw ValidationException::withMessages(["items.$index.project_id" => 'Os materiais desta simulação precisam pertencer ao projeto selecionado.']);
                 }
-                if ($data['mode'] === 'order' && ! Project::query()->where('id', $item['project_id'])->where('user_id', $userId)->where('order_id', $data['order_id'])->exists()) {
+                if ($data['mode'] === 'order' && ! $snapshotProjects->containsStrict((int) $item['project_id']) && ! Project::query()->where('id', $item['project_id'])->where('user_id', $userId)->where('order_id', $data['order_id'])->exists()) {
                     throw ValidationException::withMessages(["items.$index.project_id" => 'Este projeto não faz parte da encomenda selecionada.']);
                 }
                 if ($data['mode'] === 'independent') {
@@ -315,6 +332,7 @@ class PricingController extends Controller
     private function present(PricingCalculation $calculation): array
     {
         $attributes = $calculation->toArray();
+        $attributes['percentage'] = $this->money($this->scaledInt((string) $calculation->percentage, 2));
         $cost = $this->scaledInt((string) $calculation->total_cost, 2);
         $price = $this->scaledInt((string) $calculation->final_price, 2);
         $materials = $this->scaledInt((string) $calculation->materials_cost, 2);

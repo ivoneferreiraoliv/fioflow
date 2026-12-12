@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Project;
 use App\Models\ProjectStep;
+use App\Models\WorkSession;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -89,6 +90,9 @@ class ProjectStepController extends Controller
             $locked = ProjectStep::query()->whereKey($step->id)->where('project_id', $project->id)->lockForUpdate()->firstOrFail();
             if ($locked->completed > 0 && ! $request->boolean('confirm_progress_loss')) {
                 throw ValidationException::withMessages(['step' => 'Confirme a remoção da etapa para descartar o progresso registrado.']);
+            }
+            if (WorkSession::where('project_step_id', $locked->id)->exists()) {
+                throw ValidationException::withMessages(['name' => 'Esta etapa tem sessões de trabalho vinculadas. Corrija os vínculos no estúdio antes de removê-la.']);
             }
             $locked->delete();
         });

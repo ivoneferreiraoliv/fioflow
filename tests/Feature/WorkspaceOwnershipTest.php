@@ -94,7 +94,7 @@ it('stores material cost snapshots and calculates suggested prices in cents', fu
     $material = $user->materials()->create(['name' => 'Barbante', 'unit' => 'g', 'purchased_quantity' => '200.000', 'paid_amount' => '24.00']);
     $this->actingAs($user)->post(route('projects.materials.attach', $project), ['material_id' => $material->id, 'planned_quantity' => 50, 'used_quantity' => 50, 'available' => true])->assertCreated();
     $invalidProject = $user->projects()->create(['name' => 'Consumo inválido', 'quantity' => 1, 'status' => 'planned']);
-    $this->actingAs($user)->post(route('projects.materials.attach', $invalidProject), ['material_id' => $material->id, 'planned_quantity' => 250, 'used_quantity' => 201, 'available' => true])->assertStatus(422);
+    $this->actingAs($user)->postJson(route('projects.materials.attach', $invalidProject), ['material_id' => $material->id, 'planned_quantity' => 250, 'used_quantity' => -1, 'available' => true])->assertUnprocessable();
     $this->assertDatabaseMissing('project_materials', ['project_id' => $invalidProject->id, 'material_id' => $material->id]);
     $highValueMaterial = $user->materials()->create(['name' => 'Renda especial', 'unit' => 'm', 'purchased_quantity' => '0.001', 'paid_amount' => '99999999.00']);
     $precisionProject = $user->projects()->create(['name' => 'Precisão decimal', 'quantity' => 1, 'status' => 'planned']);

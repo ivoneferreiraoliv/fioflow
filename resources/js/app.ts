@@ -11,11 +11,12 @@ import { ZiggyVue } from '../../vendor/tightenco/ziggy';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
 
-router.on('success', event => {
-    const flash = event.detail.page.props.flash as { success?: string; error?: string } | undefined;
+function showFlash(value: unknown) {
+    const flash = value as { success?: string; error?: string } | undefined;
     if (flash?.error) notify(flash.error, true);
     else if (flash?.success) notify(flash.success);
-});
+}
+router.on('success', event => showFlash(event.detail.page.props.flash));
 router.on('error', () => {
     notify('Confira os campos destacados e tente novamente.', true);
     void nextTick(focusFirstError);
@@ -38,6 +39,7 @@ createInertiaApp({
             import.meta.glob<DefineComponent>('./Pages/**/*.vue'),
         ),
     setup({ el, App, props, plugin }) {
+        showFlash(props.initialPage.props.flash);
         createApp({ render: () => [h(App, props), h(FeedbackHost)] })
             .directive('field-error', fieldError)
             .use(plugin)

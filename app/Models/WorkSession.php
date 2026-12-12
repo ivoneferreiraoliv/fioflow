@@ -10,7 +10,7 @@ class WorkSession extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['project_id', 'status', 'started_at', 'running_since', 'paused_at', 'duration_seconds', 'notes'];
+    protected $fillable = ['project_id', 'project_step_id', 'status', 'started_at', 'running_since', 'paused_at', 'duration_seconds', 'notes'];
 
     protected function casts(): array
     {
@@ -20,6 +20,11 @@ class WorkSession extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function step(): BelongsTo
+    {
+        return $this->belongsTo(ProjectStep::class, 'project_step_id');
     }
 
     public function project(): BelongsTo

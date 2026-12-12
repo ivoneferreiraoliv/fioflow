@@ -13,6 +13,16 @@ class Material extends Model
 
     protected $fillable = ['name', 'category', 'color', 'unit', 'purchased_quantity', 'paid_amount', 'presentation_name', 'package_count', 'quantity_per_package', 'price_per_package', 'notes'];
 
+    public function referenceQuantity(): string
+    {
+        return (string) ($this->quantity_per_package ?? $this->purchased_quantity);
+    }
+
+    public function referencePrice(): string
+    {
+        return (string) ($this->price_per_package ?? $this->paid_amount);
+    }
+
     protected function casts(): array
     {
         return ['purchased_quantity' => 'decimal:3', 'paid_amount' => 'decimal:2', 'quantity_per_package' => 'decimal:3', 'price_per_package' => 'decimal:2', 'package_count' => 'integer'];

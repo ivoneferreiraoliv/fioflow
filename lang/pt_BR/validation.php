@@ -10,6 +10,7 @@ return [
     'after_or_equal' => 'Informe :attribute em uma data igual ou posterior a :date.',
     'between' => ['numeric' => 'Informe :attribute entre :min e :max.'],
     'custom' => [
+        'percentage' => ['decimal' => 'Informe um percentual com até duas casas decimais.'],
         'email' => ['unique' => 'Este e-mail já está cadastrado. Utilize outro e-mail ou acesse sua conta.'],
         'name' => ['required' => 'Informe o nome.'],
     ],
@@ -19,7 +20,7 @@ return [
     'boolean' => 'O campo :attribute deve ser verdadeiro ou falso.',
     'confirmed' => 'A confirmação do campo :attribute não corresponde.',
     'date' => 'O campo :attribute não contém uma data válida.',
-    'decimal' => 'O campo :attribute deve ter entre :min e :max casas decimais.',
+    'decimal' => 'O campo :attribute deve respeitar o limite de casas decimais (:decimal).',
     'distinct' => 'O campo :attribute possui um valor duplicado.',
     'email' => 'O campo :attribute deve conter um e-mail válido.',
     'exists' => 'O valor selecionado para :attribute é inválido.',

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PricingCalculation;
 use App\Models\Project;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -34,6 +35,7 @@ class ProjectController extends Controller
         $project->load(['steps', 'order.customer', 'materialLinks.material', 'images', 'workSessions' => fn ($query) => $query->latest()->limit(10)]);
         $project->progress = $project->steps->isEmpty() ? null : round($project->steps->sum('completed') / ($project->steps->count() * $project->quantity) * 100, 1);
         $project->blocked = $project->status !== 'cancelled' && $project->materialLinks->contains(fn ($link) => ! $link->available);
+        $project->can_delete = ! $this->hasHistory($project);
         $project->materials_planned_cost = $this->money($project->materialLinks->sum(fn ($link) => $this->toCents((string) $link->planned_cost_snapshot)));
         $project->materials_actual_cost = $this->money($project->materialLinks->sum(fn ($link) => $link->cost_snapshot === null ? 0 : $this->toCents((string) $link->cost_snapshot)));
         $project->unknown_material_consumption = $project->materialLinks->whereNull('used_quantity')->count();
@@ -41,7 +43,7 @@ class ProjectController extends Controller
         $project->reference_images = $project->images->map(fn ($image) => ['id' => $image->id, 'url' => route('projects.images.show', [$project, $image])]);
         $project->unsetRelation('images');
 
-        return Inertia::render('Workspace/ProjectDetail', ['project' => $project, 'materials' => $request->user()->materials()->get(['id', 'name', 'unit', 'color', 'purchased_quantity', 'paid_amount']), 'orders' => $request->user()->orders()->get(['id', 'title'])]);
+        return Inertia::render('Workspace/ProjectDetail', ['project' => $project, 'materials' => $request->user()->materials()->get(['id', 'name', 'unit', 'color', 'purchased_quantity', 'paid_amount', 'presentation_name', 'quantity_per_package', 'price_per_package']), 'orders' => $request->user()->orders()->get(['id', 'title'])]);
     }
 
     private function toCents(string $value): int
@@ -80,9 +82,30 @@ class ProjectController extends Controller
         return to_route('projects.index')->with('success', 'Projeto atualizado.');
     }
 
+    private function hasHistory(Project $project): bool
+    {
+        return $project->order_id !== null || $project->status === 'completed'
+            || $project->steps()->exists() || $project->materialLinks()->exists()
+            || $project->images()->exists() || $project->countingProjects()->exists()
+            || $project->workSessions()->exists()
+            || PricingCalculation::where('project_id', $project->id)->exists()
+            || PricingCalculation::whereJsonContains('items', [['project_id' => $project->id]])->exists();
+    }
+
     public function destroy(Request $request, Project $project): RedirectResponse
     {
         abort_unless($project->user_id === $request->user()->id, 404);
+        if ($request->boolean('permanent')) {
+            DB::transaction(function () use ($project) {
+                $locked = Project::whereKey($project->id)->lockForUpdate()->firstOrFail();
+                if ($this->hasHistory($locked)) {
+                    throw ValidationException::withMessages(['project' => 'Este projeto tem histórico. Use a opção de cancelar para preservar os registros.']);
+                }
+                $locked->delete();
+            });
+
+            return to_route('projects.index')->with('success', 'Projeto excluído.');
+        }
         $project->update(['status' => 'cancelled']);
 
         return to_route('projects.index')->with('success', 'Projeto cancelado e preservado no histórico.');

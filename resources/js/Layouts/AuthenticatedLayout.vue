@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { Link } from '@inertiajs/vue3';
+import ApplicationLogo from '@/Components/ApplicationLogo.vue';
 import Dropdown from '@/Components/Dropdown.vue';
 import DropdownLink from '@/Components/DropdownLink.vue';
 
@@ -23,7 +24,7 @@ const links = [
             <div class="mx-auto max-w-7xl px-4 pb-3 pt-4 sm:px-6 lg:px-8">
                 <div class="flex min-h-14 items-center justify-between gap-4">
                     <Link :href="route('dashboard')" class="flex shrink-0 items-center gap-3 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#60408C]">
-                        <span aria-hidden="true" class="grid h-10 w-10 place-items-center rounded-2xl bg-[#60408C] text-xl text-white">〰</span>
+                        <span aria-hidden="true" class="grid h-10 w-10 place-items-center rounded-2xl bg-[#60408C] text-xl text-white"><ApplicationLogo class="h-7 w-7" /></span>
                         <span class="font-display text-xl font-bold tracking-tight">fio <span class="text-[#60408C]">flow</span></span>
                     </Link>
                     <div class="hidden min-w-0 flex-1 flex-wrap justify-center gap-1 lg:flex">

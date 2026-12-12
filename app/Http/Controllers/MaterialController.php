@@ -30,7 +30,7 @@ class MaterialController extends Controller
     public function update(Request $request, Material $material): JsonResponse
     {
         abort_unless($material->user_id === $request->user()->id, 404);
-        $data = $this->validated($request);
+        $data = $this->validated($request, $material);
         $material = DB::transaction(function () use ($request, $material, $data) {
             $locked = Material::query()->whereKey($material->id)->where('user_id', $request->user()->id)->lockForUpdate()->firstOrFail();
             if ($locked->unit !== $data['unit'] && $locked->projectLinks()->exists()) {
@@ -64,11 +64,12 @@ class MaterialController extends Controller
             Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
             $material = Material::query()->whereKey($data['material_id'])->where('user_id', $request->user()->id)->lockForUpdate()->firstOrFail();
             $existing = ProjectMaterial::query()->where('project_id', $project->id)->where('material_id', $material->id)->lockForUpdate()->first();
-            $cents = $this->toCents((string) $material->paid_amount);
-            $purchase = $this->toMilli((string) $material->purchased_quantity);
+            $cents = $this->toCents((string) $material->referencePrice());
+            $purchase = $this->toMilli((string) $material->referenceQuantity());
             abort_if($purchase <= 0, 422, 'A quantidade comprada deve ser maior que zero.');
             $unitSnapshot = $existing?->unit_cost_snapshot ?? $this->unitRate($cents, $purchase);
-            $planned = $this->toMilli((string) $data['planned_quantity']);
+            $plannedQuantity = $this->plannedQuantity($request, $material, (string) $data['planned_quantity']);
+            $planned = $this->toMilli($plannedQuantity);
             $plannedDecimal = intdiv($planned, 1000).'.'.str_pad((string) ($planned % 1000), 3, '0', STR_PAD_LEFT);
             $plannedAmount = DB::selectOne('select round(?::numeric * ?::numeric, 2) as amount', [$unitSnapshot, $plannedDecimal])->amount;
             $plannedCents = $this->toCents((string) $plannedAmount);
@@ -77,19 +78,36 @@ class MaterialController extends Controller
             $costCents = null;
             if ($usedQuantity !== null) {
                 $used = $this->toMilli((string) $usedQuantity);
-                abort_if($used > $purchase, 422, 'A quantidade utilizada não pode superar a quantidade comprada.');
                 $usedDecimal = intdiv($used, 1000).'.'.str_pad((string) ($used % 1000), 3, '0', STR_PAD_LEFT);
                 $amount = DB::selectOne('select round(?::numeric * ?::numeric, 2) as amount', [$unitSnapshot, $usedDecimal])->amount;
                 $costCents = $this->toCents((string) $amount);
                 abort_if($costCents > 999_999_999_999, 422, 'O custo real excede o limite de armazenamento.');
             }
             $link = $existing ?? new ProjectMaterial(['project_id' => $project->id, 'material_id' => $material->id, 'unit_cost_snapshot' => $unitSnapshot]);
-            $link->fill(['planned_quantity' => $data['planned_quantity'], 'used_quantity' => $usedQuantity, 'available' => $data['available'], 'planned_cost_snapshot' => $this->money($plannedCents), 'cost_snapshot' => $costCents === null ? null : $this->money($costCents), 'notes' => $data['notes'] ?? null])->save();
+            $link->fill(['planned_quantity' => $plannedQuantity, 'used_quantity' => $usedQuantity, 'available' => $data['available'], 'planned_cost_snapshot' => $this->money($plannedCents), 'cost_snapshot' => $costCents === null ? null : $this->money($costCents), 'notes' => $data['notes'] ?? null])->save();
 
             return $link->load('material');
         });
 
         return response()->json(['material' => $link, 'blocked' => ! $link->available], 201);
+    }
+
+    private function plannedQuantity(Request $request, Material $material, string $quantity): string
+    {
+        if (! $request->boolean('by_package')) {
+            return $quantity;
+        }
+        if (! $material->quantity_per_package) {
+            throw ValidationException::withMessages(['material_id' => 'Selecione um material com conteúdo por embalagem cadastrado.']);
+        }
+
+        $baseQuantity = DB::selectOne('select round(?::numeric * ?::numeric, 3) as amount', [$quantity, $material->quantity_per_package])->amount;
+        $milli = $this->toMilli((string) $baseQuantity);
+        if ($milli < 1 || $milli > 100_000_000) {
+            throw ValidationException::withMessages(['planned_quantity' => 'A quantidade convertida precisa ficar entre 0,001 e 100.000 na unidade do material.']);
+        }
+
+        return (string) $baseQuantity;
     }
 
     public function detach(Request $request, Project $project, ProjectMaterial $link): JsonResponse
@@ -108,21 +126,36 @@ class MaterialController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    private function validated(Request $request): array
+    private function validated(Request $request, ?Material $existing = null): array
     {
         $data = $request->validate([
+            'reference' => ['sometimes', 'boolean'],
             'name' => ['required', 'string', 'max:255'],
             'category' => ['nullable', 'string', 'max:120'],
             'color' => ['nullable', 'string', 'max:120'],
             'unit' => ['required', Rule::in(['g', 'm', 'unit'])],
-            'purchased_quantity' => ['required', 'numeric', 'decimal:0,3', 'gt:0', 'max:100000'],
-            'paid_amount' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999'],
+            'purchased_quantity' => [Rule::requiredIf(! $request->boolean('reference')), 'nullable', 'numeric', 'decimal:0,3', 'gt:0', 'max:100000'],
+            'paid_amount' => [Rule::requiredIf(! $request->boolean('reference')), 'nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999'],
             'presentation_name' => ['nullable', 'string', 'max:60'],
             'package_count' => ['nullable', 'integer', 'min:1', 'max:10000'],
             'quantity_per_package' => ['nullable', 'numeric', 'decimal:0,3', 'gt:0', 'max:100000'],
             'price_per_package' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999'],
             'notes' => ['nullable', 'string'],
         ]);
+        $reference = $request->boolean('reference');
+        unset($data['reference']);
+        if ($reference) {
+            $request->validate([
+                'presentation_name' => ['required'],
+                'quantity_per_package' => ['required'],
+                'price_per_package' => ['required'],
+            ]);
+            $data['package_count'] = $existing?->package_count;
+            $data['purchased_quantity'] = $existing?->purchased_quantity ?? $data['quantity_per_package'];
+            $data['paid_amount'] = $existing?->paid_amount ?? $data['price_per_package'];
+
+            return $data;
+        }
         $packageFields = ['presentation_name', 'package_count', 'quantity_per_package', 'price_per_package'];
         $present = collect($packageFields)->filter(fn ($field) => ($data[$field] ?? null) !== null && $data[$field] !== '')->count();
         if ($present !== 0 && $present !== count($packageFields)) {

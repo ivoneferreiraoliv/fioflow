@@ -100,6 +100,17 @@ class OrderController extends Controller
         return to_route('orders.show', $order)->with('success', 'Projeto associado à encomenda.');
     }
 
+    public function detachProject(Request $request, Order $order, Project $project): RedirectResponse
+    {
+        abort_unless($order->user_id === $request->user()->id && $project->user_id === $request->user()->id, 404);
+        DB::transaction(function () use ($order, $project) {
+            $locked = Project::whereKey($project->id)->where('order_id', $order->id)->lockForUpdate()->firstOrFail();
+            $locked->update(['order_id' => null]);
+        });
+
+        return to_route('orders.show', $order)->with('success', 'Projeto desvinculado. Seus registros foram preservados.');
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $request->user()->orders()->create($this->validated($request));

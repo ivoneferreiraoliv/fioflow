@@ -67,6 +67,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
     Route::put('/orders/{order}', [OrderController::class, 'update'])->name('orders.update');
     Route::patch('/orders/{order}/projects/{project}/quantity', [OrderController::class, 'updateProjectQuantity'])->name('orders.projects.quantity');
+    Route::delete('/orders/{order}/projects/{project}', [OrderController::class, 'detachProject'])->name('orders.projects.detach');
     Route::post('/orders/{order}/projects', [OrderController::class, 'attachProject'])->name('orders.projects.attach');
     Route::delete('/orders/{order}', [OrderController::class, 'destroy'])->name('orders.destroy');
     Route::get('/projects', [ProjectController::class, 'index'])->name('projects.index');
@@ -78,12 +79,12 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/images/{image}', [ProjectImageController::class, 'show'])->name('projects.images.show');
     Route::delete('/projects/{project}/images/{image}', [ProjectImageController::class, 'destroy'])->name('projects.images.destroy');
     Route::get('/studio', function (Request $request) {
-        $selected = $request->query('project_id');
+        $selected = filter_var($request->query('project_id'), FILTER_VALIDATE_INT) ?: null;
         if ($selected !== null) {
             $selected = $request->user()->projects()->whereKey($selected)->whereNotIn('status', ['cancelled'])->value('id');
         }
 
-        return Inertia::render('Workspace/Studio', ['projects' => $request->user()->projects()->whereNotIn('status', ['cancelled'])->get(['id', 'name']), 'selectedProjectId' => $selected]);
+        return Inertia::render('Workspace/Studio', ['projects' => $request->user()->projects()->whereNotIn('status', ['cancelled'])->with('steps:id,project_id,name')->get(['id', 'name']), 'selectedProjectId' => $selected]);
     })->name('studio');
     Route::post('/projects/{project}/steps', [ProjectStepController::class, 'store'])->name('projects.steps.store');
     Route::put('/projects/{project}/steps/{step}', [ProjectStepController::class, 'update'])->name('projects.steps.update');
