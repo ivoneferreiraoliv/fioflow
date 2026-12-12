@@ -55,15 +55,40 @@ const orderStatus = (status: string) => ({ planned: 'Planejada', in_progress: 'E
             <EmptyState v-else :title="search ? 'Nenhuma pessoa encontrada' : 'Sua rede começa quando você quiser'" :description="search ? 'Tente outro nome ou limpe a busca. Seus projetos pessoais continuam disponíveis sem clientes.' : 'Cadastre as pessoas que encomendam suas peças para organizar contatos, prazos e preferências. Não é necessário cadastrar clientes para crochetar por hobby.'" icon="♡">
                 <button v-if="!search" class="min-h-11 rounded-xl bg-[#60408C] px-5 py-3 font-semibold text-white" @click="create">Cadastrar a primeira pessoa</button>
             </EmptyState>
-            <ModalPanel :model-value="Boolean(details)" :title="details?.name ?? 'Detalhes do contato'" @update:model-value="details = null">
-                <div v-if="details" class="space-y-3">
-                    <p>Telefone: {{ details.phone || 'Não informado' }}</p>
-                    <p class="break-all">E-mail: {{ details.email || 'Não informado' }}</p>
-                    <p class="whitespace-pre-wrap">Observações: {{ details.notes || 'Nenhuma observação' }}</p>
-                    <h3 class="font-semibold">Histórico de encomendas</h3>
-                    <p v-if="!details.orders.length">Nenhuma encomenda registrada.</p>
-                    <Link v-for="order in details.orders" :key="order.id" :href="route('orders.show', order.id)" class="block underline">{{ order.title }} · {{ orderStatus(order.status) }}</Link>
-                    <button type="button" class="rounded-xl bg-[#60408C] px-4 py-3 text-white" @click="edit(details); details=null">Editar contato</button>
+            <ModalPanel class="customer-details" :model-value="Boolean(details)" :title="details?.name ?? 'Detalhes do contato'" description="Cliente" @update:model-value="details = null">
+                <div v-if="details" class="space-y-6">
+                    <dl class="grid gap-3 sm:grid-cols-2">
+                        <div class="min-w-0 rounded-2xl border border-[#D4C3EF] bg-white p-4">
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-[#60408C]">Telefone</dt>
+                            <dd class="mt-1.5 break-words text-sm font-medium text-[#252329]">{{ details.phone || 'Não informado' }}</dd>
+                        </div>
+                        <div class="min-w-0 rounded-2xl border border-[#D4C3EF] bg-white p-4">
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-[#60408C]">E-mail</dt>
+                            <dd class="mt-1.5 break-words text-sm font-medium text-[#252329]">{{ details.email || 'Não informado' }}</dd>
+                        </div>
+                        <div class="min-w-0 rounded-2xl bg-[#EEE6FA] p-4 sm:col-span-2">
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-[#60408C]">Observações</dt>
+                            <dd class="mt-1.5 whitespace-pre-wrap break-words text-sm leading-6 text-[#252329]">{{ details.notes || 'Nenhuma observação' }}</dd>
+                        </div>
+                    </dl>
+                    <section aria-label="Histórico de encomendas">
+                        <h3 class="font-display text-lg font-semibold">Histórico de encomendas</h3>
+                        <div v-if="!details.orders.length" class="mt-3 rounded-2xl border border-dashed border-[#9BAF9C] bg-[#E8EFE8] p-4 text-sm">
+                            <p class="font-semibold">Nenhuma encomenda registrada.</p>
+                            <p class="mt-1 leading-5 text-stone-700">As encomendas vinculadas a esta cliente aparecerão aqui.</p>
+                        </div>
+                        <ul v-else class="mt-3 divide-y divide-stone-200 rounded-2xl border border-stone-200 bg-white">
+                            <li v-for="order in details.orders" :key="order.id">
+                                <Link :href="route('orders.show', order.id)" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-xl px-4 py-3 text-sm hover:bg-[#EEE6FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#60408C]">
+                                    <span class="min-w-0 break-words font-medium underline decoration-[#A78BDB] underline-offset-4">{{ order.title }}</span>
+                                    <span class="text-xs font-semibold text-[#60408C]">{{ orderStatus(order.status) }}</span>
+                                </Link>
+                            </li>
+                        </ul>
+                    </section>
+                    <footer class="flex justify-end border-t border-stone-200 pt-4">
+                        <button type="button" class="min-h-11 w-full rounded-xl bg-[#60408C] px-5 py-3 text-sm font-semibold text-white hover:bg-[#503477] sm:w-auto" @click="edit(details); details = null">Editar contato</button>
+                    </footer>
                 </div>
             </ModalPanel>
             <ModalPanel v-model="showForm" :title="editing ? 'Editar contato' : 'Adicionar uma pessoa'" description="Você pode completar ou atualizar estas informações quando precisar." guard-changes v-slot="{ close }">
@@ -72,3 +97,15 @@ const orderStatus = (status: string) => ({ planned: 'Planejada', in_progress: 'E
         </main>
     </AuthenticatedLayout>
 </template>
+
+<style scoped>
+.customer-details :deep(header h2) {
+    font-size: clamp(1.5rem, 5vw, 2rem);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.customer-details :deep(header > div) {
+    min-width: 0;
+}
+</style>
