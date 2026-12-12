@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmAction } from '@/Support/feedback';
 import InputError from '@/Components/InputError.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
@@ -15,21 +16,12 @@ const form = useForm({
     password_confirmation: '',
 });
 
-const updatePassword = () => {
+const updatePassword = async () => {
+    if (form.processing || !await confirmAction('Alterar sua senha de acesso?')) return;
     form.put(route('password.update'), {
         preserveScroll: true,
         onSuccess: () => {
             form.reset();
-        },
-        onError: () => {
-            if (form.errors.password) {
-                form.reset('password', 'password_confirmation');
-                passwordInput.value?.focus();
-            }
-            if (form.errors.current_password) {
-                form.reset('current_password');
-                currentPasswordInput.value?.focus();
-            }
         },
     });
 };
@@ -47,23 +39,20 @@ const updatePassword = () => {
             </p>
         </header>
 
-        <form @submit.prevent="updatePassword" class="mt-6 space-y-6">
+        <form novalidate @submit.prevent="updatePassword" class="mt-6 space-y-6">
             <div>
                 <InputLabel for="current_password" value="Senha atual" />
 
                 <TextInput
                     id="current_password"
                     ref="currentPasswordInput"
-                    v-model="form.current_password"
+                    v-model="form.current_password" v-field-error="form.errors.current_password"
                     type="password"
                     class="mt-1 block w-full"
                     autocomplete="current-password"
                 />
 
-                <InputError
-                    :message="form.errors.current_password"
-                    class="mt-2"
-                />
+
             </div>
 
             <div>
@@ -72,13 +61,13 @@ const updatePassword = () => {
                 <TextInput
                     id="password"
                     ref="passwordInput"
-                    v-model="form.password"
+                    v-model="form.password" v-field-error="form.errors.password"
                     type="password"
                     class="mt-1 block w-full"
                     autocomplete="new-password"
                 />
 
-                <InputError :message="form.errors.password" class="mt-2" />
+
             </div>
 
             <div>
@@ -89,16 +78,13 @@ const updatePassword = () => {
 
                 <TextInput
                     id="password_confirmation"
-                    v-model="form.password_confirmation"
+                    v-model="form.password_confirmation" v-field-error="form.errors.password_confirmation"
                     type="password"
                     class="mt-1 block w-full"
                     autocomplete="new-password"
                 />
 
-                <InputError
-                    :message="form.errors.password_confirmation"
-                    class="mt-2"
-                />
+
             </div>
 
             <div class="flex items-center gap-4">

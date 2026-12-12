@@ -26,9 +26,6 @@ const deleteUser = () => {
         preserveScroll: true,
         onSuccess: () => closeModal(),
         onError: () => passwordInput.value?.focus(),
-        onFinish: () => {
-            form.reset();
-        },
     });
 };
 
@@ -76,7 +73,7 @@ const closeModal = () => {
                     <TextInput
                         id="password"
                         ref="passwordInput"
-                        v-model="form.password"
+                        v-model="form.password" v-field-error="form.errors.password"
                         type="password"
                         class="mt-1 block w-3/4"
                         placeholder="Senha"

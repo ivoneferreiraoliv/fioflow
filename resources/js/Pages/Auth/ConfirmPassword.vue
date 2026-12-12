@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import GuestLayout from '@/Layouts/GuestLayout.vue';
-import InputError from '@/Components/InputError.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
@@ -12,9 +11,6 @@ const form = useForm({
 
 const submit = () => {
     form.post(route('password.confirm'), {
-        onFinish: () => {
-            form.reset();
-        },
     });
 };
 </script>
@@ -27,19 +23,19 @@ const submit = () => {
             Confirme sua senha para continuar nesta área protegida.
         </div>
 
-        <form @submit.prevent="submit">
+        <form novalidate @submit.prevent="submit">
             <div>
                 <InputLabel for="password" value="Senha" />
                 <TextInput
                     id="password"
                     type="password"
                     class="mt-1 block w-full"
-                    v-model="form.password"
+                    v-model="form.password" v-field-error="form.errors.password"
                     required
                     autocomplete="current-password"
                     autofocus
                 />
-                <InputError class="mt-2" :message="form.errors.password" />
+
             </div>
 
             <div class="mt-4 flex justify-end">

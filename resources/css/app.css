@@ -29,3 +29,10 @@
         color: #252329;
     }
 }
+
+@layer base {
+    [aria-invalid="true"] {
+        border-color: #b91c1c !important;
+        outline: 1px solid #b91c1c;
+    }
+}

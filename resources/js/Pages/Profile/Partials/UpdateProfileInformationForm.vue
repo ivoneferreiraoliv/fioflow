@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import InputError from '@/Components/InputError.vue';
+import { confirmAction } from '@/Support/feedback';
 import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import TextInput from '@/Components/TextInput.vue';
@@ -16,6 +16,11 @@ const form = useForm({
     name: user.name,
     email: user.email,
 });
+async function saveProfile() {
+    if (!form.processing && await confirmAction('Salvar as alterações do perfil?')) {
+        form.patch(route('profile.update'));
+    }
+}
 </script>
 
 <template>
@@ -30,8 +35,8 @@ const form = useForm({
             </p>
         </header>
 
-        <form
-            @submit.prevent="form.patch(route('profile.update'))"
+        <form novalidate
+            @submit.prevent="saveProfile"
             class="mt-6 space-y-6"
         >
             <div>
@@ -41,13 +46,13 @@ const form = useForm({
                     id="name"
                     type="text"
                     class="mt-1 block w-full"
-                    v-model="form.name"
+                    v-model="form.name" v-field-error="form.errors.name"
                     required
                     autofocus
                     autocomplete="name"
                 />
 
-                <InputError class="mt-2" :message="form.errors.name" />
+
             </div>
 
             <div>
@@ -57,12 +62,12 @@ const form = useForm({
                     id="email"
                     type="email"
                     class="mt-1 block w-full"
-                    v-model="form.email"
+                    v-model="form.email" v-field-error="form.errors.email"
                     required
                     autocomplete="username"
                 />
 
-                <InputError class="mt-2" :message="form.errors.email" />
+
             </div>
 
             <div v-if="mustVerifyEmail && user.email_verified_at === null">

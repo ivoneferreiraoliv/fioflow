@@ -34,7 +34,7 @@ const verificationLinkSent = computed(
             Enviamos um novo link de confirmação para o e-mail informado no cadastro.
         </div>
 
-        <form @submit.prevent="submit">
+        <form novalidate @submit.prevent="submit">
             <div class="mt-4 flex items-center justify-between">
                 <PrimaryButton
                     :class="{ 'opacity-25': form.processing }"

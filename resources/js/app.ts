@@ -1,12 +1,34 @@
 import '../css/app.css';
 
 
-import { createInertiaApp } from '@inertiajs/vue3';
+import fieldError, { focusFirstError } from './Support/fieldErrors';
+import FeedbackHost from './Components/FeedbackHost.vue';
+import { notify } from './Support/feedback';
+import { createInertiaApp, router } from '@inertiajs/vue3';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
-import { createApp, DefineComponent, h } from 'vue';
+import { createApp, DefineComponent, h, nextTick } from 'vue';
 import { ZiggyVue } from '../../vendor/tightenco/ziggy';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+
+router.on('success', event => {
+    const flash = event.detail.page.props.flash as { success?: string; error?: string } | undefined;
+    if (flash?.error) notify(flash.error, true);
+    else if (flash?.success) notify(flash.success);
+});
+router.on('error', () => {
+    notify('Confira os campos destacados e tente novamente.', true);
+    void nextTick(focusFirstError);
+});
+
+router.on('invalid', () => {
+    notify('Não foi possível concluir a ação. Atualize a página e tente novamente.', true);
+    return false;
+});
+router.on('exception', () => {
+    notify('A conexão foi interrompida. Confira sua internet e tente novamente.', true);
+    return false;
+});
 
 createInertiaApp({
     title: (title) => `${title} - ${appName}`,
@@ -16,7 +38,8 @@ createInertiaApp({
             import.meta.glob<DefineComponent>('./Pages/**/*.vue'),
         ),
     setup({ el, App, props, plugin }) {
-        createApp({ render: () => h(App, props) })
+        createApp({ render: () => [h(App, props), h(FeedbackHost)] })
+            .directive('field-error', fieldError)
             .use(plugin)
             .use(ZiggyVue)
             .mount(el);

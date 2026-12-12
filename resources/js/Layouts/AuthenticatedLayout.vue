@@ -3,12 +3,8 @@ import { ref } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import Dropdown from '@/Components/Dropdown.vue';
 import DropdownLink from '@/Components/DropdownLink.vue';
-import { computed } from 'vue';
-import { usePage } from '@inertiajs/vue3';
 
 const showingNavigationDropdown = ref(false);
-const page = usePage();
-const successMessage = computed(() => (page.props.flash as { success?: string | null } | undefined)?.success ?? null);
 const links = [
     { label: 'Início', route: 'dashboard', match: 'dashboard' },
     { label: 'Projetos', route: 'projects.index', match: 'projects.*' },
@@ -54,7 +50,6 @@ const links = [
         <header v-if="$slots.header" class="border-b border-black/5 bg-[#EEE6FA]/65">
             <div class="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8"><slot name="header" /></div>
         </header>
-        <div v-if="successMessage" role="status" class="mx-auto mt-4 max-w-7xl px-4 sm:px-6 lg:px-8"><p class="rounded-2xl bg-[#E8EFE8] px-4 py-3 text-sm font-medium text-[#344837]">{{ successMessage }}</p></div>
         <div id="page-content"><slot /></div>
         <footer class="mt-12 border-t border-black/5 bg-white/60 px-4 py-5 text-center text-xs text-stone-600">Fio Flow <span aria-hidden="true">·</span> Crie no seu ritmo.</footer>
     </div>
