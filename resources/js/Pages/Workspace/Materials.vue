@@ -8,6 +8,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import EmptyState from '@/Components/EmptyState.vue';
 import HelpNote from '@/Components/HelpNote.vue';
 import ModalPanel from '@/Components/ModalPanel.vue';
+import ProjectMaterialEditModal from '@/Components/ProjectMaterialEditModal.vue';
 import PageHeading from '@/Components/PageHeading.vue';
 
 type Project = { id: number; name: string };
@@ -19,6 +20,7 @@ const rows = ref([...props.materials]);
 const error = ref('');
 const busy = ref(false);
 const savingLink = ref<string | null>(null);
+const editingLink = ref<{ material: Material; link: MaterialLink } | null>(null);
 const editing = ref<number | null>(null);
 const showForm = ref(false);
 const search = ref('');
@@ -67,7 +69,12 @@ async function saveAssociation(material: Material, values: Draft) {
     return { ...result.material, project } as MaterialLink;
 }
 async function attach(material: Material, event: SubmitEvent) { requestFields = event.currentTarget as HTMLFormElement; const values = draft(material); savingLink.value = `${material.id}:new`; error.value = ''; try { const link = await saveAssociation(material, values); const index = material.project_links.findIndex(item => item.id === link.id); if (index < 0) material.project_links.push(link); else material.project_links.splice(index, 1, link); linkDrafts.value[material.id] = { project_id: '', planned_quantity: '', used_quantity: '', available: false, notes: '' }; } catch (exception) { error.value = (exception as Error).message; notify(error.value, true); } finally { savingLink.value = null; } }
-async function saveLink(material: Material, link: MaterialLink, event: MouseEvent) { if (savingLink.value || !await confirmAction('Salvar as quantidades deste material?')) return; requestFields = (event.target as HTMLElement).closest('article') ?? document; savingLink.value = `${material.id}:${link.id}`; error.value = ''; try { const updated = await saveAssociation(material, { project_id: String(link.project.id), planned_quantity: link.planned_quantity, used_quantity: link.used_quantity ?? '', available: link.available, notes: link.notes ?? '' }); material.project_links = material.project_links.map(item => item.id === link.id ? { ...updated, id: link.id } : item); } catch (exception) { error.value = (exception as Error).message; notify(error.value, true); } finally { savingLink.value = null; } }
+function onLinkSaved(updated: Omit<MaterialLink, 'project'>) {
+    if (!editingLink.value) return;
+    const { material, link } = editingLink.value;
+    material.project_links = material.project_links.map(item => item.id === link.id ? { ...item, ...updated } : item);
+    editingLink.value = null;
+}
 async function detach(material: Material, link: MaterialLink) { if (link.used_quantity !== null) return; if (!await confirmAction(`Desvincular ${material.name} de ${link.project.name}?`)) return; error.value = ''; try { await api(`/projects/${link.project.id}/materials/${link.id}`, 'DELETE'); material.project_links = material.project_links.filter(item => item.id !== link.id); notify('Material desvinculado do projeto.'); } catch (exception) { error.value = (exception as Error).message; notify(error.value, true); } }
 async function remove(material: Material) { if (!await confirmAction(`Excluir “${material.name}” do catálogo?`)) return; error.value = ''; try { await api(`/materials/${material.id}`, 'DELETE'); rows.value = rows.value.filter(row => row.id !== material.id); notify('Material excluído do catálogo.'); } catch (exception) { error.value = (exception as Error).message; notify(error.value, true); } }
 const money = (value: string) => { const [whole, fraction = '00'] = value.split('.'); return `R$ ${Number(whole).toLocaleString('pt-BR')},${fraction.padEnd(2, '0').slice(0, 2)}`; };
@@ -101,7 +108,18 @@ const packageDescription = materialLabel;
                         <p class="mt-4 text-xs font-bold uppercase tracking-wider text-stone-700">{{ material.category || 'Material' }}</p><h2 class="mt-1 font-display text-2xl font-semibold">{{ material.name }}</h2><p v-if="material.color" class="font-semibold text-[#503477]">{{ material.color }}</p><p class="mt-2 text-sm">{{ packageDescription(material) }}</p>
                     </div>
                     <details class="p-5 sm:p-6"><summary class="cursor-pointer font-semibold text-[#60408C]">{{ material.project_links.length ? `Projetos associados (${material.project_links.length})` : 'Associar a um projeto' }}</summary>
-                        <div v-if="material.project_links.length" class="mt-4 space-y-3"><article v-for="link in material.project_links" :key="link.id" class="rounded-2xl p-4" :class="link.available?'bg-[#E8EFE8]':'bg-[#F6E5D8]'"><div class="flex flex-wrap items-start justify-between gap-2"><div><h3 class="font-semibold">{{ link.project.name }}</h3><p class="text-xs text-stone-700">Custo por {{ unitName(material.unit) }} congelado para este projeto</p></div><span class="rounded-full bg-white/75 px-3 py-1 text-xs font-semibold">{{ link.available ? 'Separado' : 'Pendente' }}</span></div><div class="mt-3 grid gap-3 sm:grid-cols-2"><label class="text-xs font-medium">Quantidade planejada ({{ unitName(material.unit) }})<input v-model="link.planned_quantity" data-field="planned_quantity" type="number" min="0.001" step="0.001" class="mt-1 min-h-10 w-full rounded-lg border-stone-300 text-sm"></label><label class="text-xs font-medium">Consumo real ({{ unitName(material.unit) }})<input v-model="link.used_quantity" data-field="used_quantity" type="number" min="0" step="0.001" placeholder="Deixe vazio se ainda não sabe" class="mt-1 min-h-10 w-full rounded-lg border-stone-300 text-sm"></label></div><label class="mt-3 flex items-center gap-2 text-sm"><input v-model="link.available" data-field="available" type="checkbox" class="rounded border-stone-400 text-[#60408C]">Material comprado ou separado</label><label class="mt-3 block text-xs">Observação<input v-model="link.notes" data-field="notes" class="mt-1 min-h-10 w-full rounded-lg border-stone-300 text-sm"></label><div class="mt-3 grid gap-2 rounded-xl bg-white/70 p-3 text-sm sm:grid-cols-2"><p>Custo planejado <strong class="block">{{ money(link.planned_cost_snapshot) }}</strong></p><p>Custo real <strong class="block">{{ link.cost_snapshot===null ? 'Aguardando consumo' : money(link.cost_snapshot) }}</strong></p></div><div class="mt-3 flex justify-end gap-2"><button :disabled="savingLink===`${material.id}:${link.id}`" class="min-h-10 rounded-xl bg-[#60408C] px-4 text-sm font-semibold text-white disabled:opacity-50" @click="saveLink(material,link,$event)">{{ savingLink===`${material.id}:${link.id}`?'Salvando…':'Salvar quantidades' }}</button><button :disabled="link.used_quantity!==null" class="min-h-10 rounded-xl px-3 text-sm text-red-900 disabled:opacity-40" @click="detach(material,link)">Desvincular</button></div></article></div>
+                        <div v-if="material.project_links.length" class="mt-4 space-y-3">
+                            <article v-for="link in material.project_links" :key="link.id" class="rounded-2xl p-4" :class="link.available ? 'bg-[#E8EFE8]' : 'bg-[#F6E5D8]'">
+                                <h3 class="font-semibold">{{ link.project.name }}</h3>
+                                <p class="mt-2 text-sm">Planejado: {{ link.planned_quantity }} {{ unitName(material.unit) }} · {{ money(link.planned_cost_snapshot) }}</p>
+                                <p class="text-sm">Real: {{ link.cost_snapshot === null ? 'Consumo ainda não informado' : money(link.cost_snapshot) }}</p>
+                                <p class="text-sm">{{ link.available ? 'Material disponível' : 'Material pendente' }}</p>
+                                <div class="mt-3 flex flex-wrap gap-2">
+                                    <button type="button" class="min-h-11 rounded-xl bg-[#60408C] px-4 text-sm font-semibold text-white" @click="editingLink = { material, link }">Editar associação</button>
+                                    <button v-if="link.used_quantity === null" type="button" class="min-h-11 rounded-xl px-3 text-sm text-red-900" @click="detach(material, link)">Desvincular</button>
+                                </div>
+                            </article>
+                        </div>
                         <p v-else class="mt-3 text-sm leading-6 text-stone-700">Este material ainda não foi planejado em nenhum projeto.</p>
                         <form novalidate v-if="projects.some(project=>!material.project_links.some(link=>link.project.id===project.id))" class="mt-4 grid gap-3 rounded-2xl bg-[#F8F5EF] p-4 sm:grid-cols-2" @submit.prevent="attach(material, $event)"><div class="sm:col-span-2"><label class="text-sm font-medium">Projeto<select v-model="draft(material).project_id" data-field="project_id" required class="mt-1 min-h-11 w-full rounded-xl border-stone-300"><option value="" disabled>Escolha um projeto da sua conta</option><option v-for="project in projects.filter(p=>!material.project_links.some(link=>link.project.id===p.id))" :key="project.id" :value="project.id">{{ project.name }}</option></select></label></div><label v-if="material.quantity_per_package" class="text-sm sm:col-span-2"><input v-model="draft(material).by_package" type="checkbox"> Planejar em embalagens</label><label class="text-sm">Quanto pretende usar? ({{ draft(material).by_package ? material.presentation_name : unitName(material.unit) }})<input v-model="draft(material).planned_quantity" data-field="planned_quantity" required type="number" min="0.001" step="0.001" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><label class="text-sm">Quanto já usou? (opcional)<input v-model="draft(material).used_quantity" data-field="used_quantity" type="number" min="0" step="0.001" placeholder="Em branco = não informado" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><label class="flex items-center gap-2 text-sm"><input v-model="draft(material).available" data-field="available" type="checkbox" class="rounded border-stone-400 text-[#60408C]">Tenho o material separado</label><label class="text-sm">Observação<input v-model="draft(material).notes" data-field="notes" class="mt-1 min-h-10 w-full rounded-lg border-stone-300"></label><button :disabled="savingLink===`${material.id}:new`" class="min-h-11 rounded-xl bg-[#252329] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">{{ savingLink===`${material.id}:new`?'Salvando…':'Planejar neste projeto' }}</button></form>
                     </details>
@@ -116,6 +134,9 @@ const packageDescription = materialLabel;
                     <label class="block text-sm">Observações (opcional)<textarea v-model="form.notes" data-field="notes" rows="2" class="mt-1 w-full rounded-xl border-stone-300"></textarea></label><p v-if="editingHasLinks" class="rounded-xl bg-[#FAF0CE] p-3 text-sm">A unidade de consumo não pode mudar enquanto há projetos associados. Alterar preço ou embalagem não modifica snapshots já registrados.</p><p v-if="error" role="alert" class="rounded-xl bg-red-50 p-3 text-sm text-red-900">{{ error }}</p><div class="flex justify-end gap-2"><button type="button" class="min-h-11 rounded-xl px-4" @click="close">Cancelar</button><button :disabled="busy" class="min-h-11 rounded-xl bg-[#60408C] px-5 py-3 font-semibold text-white disabled:opacity-50">{{ busy?'Salvando…':editing?'Salvar material':'Adicionar material' }}</button></div>
                 </form>
             </ModalPanel>
+            <ProjectMaterialEditModal v-if="editingLink" :project-id="editingLink.link.project.id"
+                :project-name="editingLink.link.project.name" :material="editingLink.material" :association="editingLink.link"
+                @close="editingLink = null" @saved="onLinkSaved" />
         </main>
     </AuthenticatedLayout>
 </template>

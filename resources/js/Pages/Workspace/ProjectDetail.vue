@@ -7,6 +7,7 @@ import { computed, ref } from 'vue';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import HelpNote from '@/Components/HelpNote.vue';
 import PageHeading from '@/Components/PageHeading.vue';
+import ProjectMaterialEditModal from '@/Components/ProjectMaterialEditModal.vue';
 import ProgressBar from '@/Components/ProgressBar.vue';
 
 type Step = { id: number; name: string; completed: number; position: number };
@@ -23,12 +24,12 @@ const uploadBusy = ref(false);
 const selectedMaterial = ref('');
 const planned = ref('');
 const byPackage = ref(false);
-const editingMaterial = ref<number | null>(null);
+const editingMaterial = ref<MaterialLink | null>(null);
 const currentMaterial = computed(() => props.materials.find(material => String(material.id) === String(selectedMaterial.value)));
 const used = ref('');
 const stepBusy = ref(false);
 const available = ref(false);
-const availableMaterials = computed(() => props.materials.filter(material => !props.project.material_links.some(link => link.material_id === material.id && link.material_id !== editingMaterial.value)));
+const availableMaterials = computed(() => props.materials.filter(material => !props.project.material_links.some(link => link.material_id === material.id)));
 const label = (status: string) => ({ planned: 'Planejado', in_progress: 'Em produção', paused: 'Pausado', completed: 'Concluído', cancelled: 'Cancelado' }[status] ?? status);
 const unit = (value: string) => ({ g: 'g', m: 'm', unit: 'un.' }[value] ?? value);
 const money = (value: string) => { const [whole, fraction = '00'] = value.split('.'); return `R$ ${Number(whole).toLocaleString('pt-BR')},${fraction.padEnd(2, '0').slice(0, 2)}`; };
@@ -46,26 +47,21 @@ async function deleteStep(step: Step) { if (await confirmAction(step.completed ?
 function reorder(step: Step, delta: number) { const ids = props.project.steps.map(item => item.id); const from = ids.indexOf(step.id); const to = from + delta; if (to < 0 || to >= ids.length) return; [ids[from], ids[to]] = [ids[to], ids[from]]; router.post(`/projects/${props.project.id}/steps/reorder`, { step_ids: ids }); }
 async function attachMaterial(event: SubmitEvent) {
     const scope = event.currentTarget as HTMLFormElement;
-    if (materialBusy.value || (editingMaterial.value && !await confirmAction('Salvar as quantidades deste material?'))) return;
+    if (materialBusy.value) return;
     materialBusy.value = true; error.value = '';
     const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content;
     try {
-        const response = await fetch(`/projects/${props.project.id}/materials`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': token ?? '' }, body: JSON.stringify({ material_id: Number(selectedMaterial.value), planned_quantity: planned.value, by_package: byPackage.value, used_quantity: used.value === '' ? null : used.value, notes: props.project.material_links.find(link => link.material_id === editingMaterial.value)?.notes ?? null, available: available.value }) });
+        const response = await fetch(`/projects/${props.project.id}/materials`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': token ?? '' }, body: JSON.stringify({ material_id: Number(selectedMaterial.value), planned_quantity: planned.value, by_package: byPackage.value, used_quantity: used.value === '' ? null : used.value, available: available.value }) });
         const data = await response.json().catch(() => ({}));
         showRequestErrors(scope, data.errors);
         if (!response.ok) throw new Error(failureMessage(response, data, 'Não foi possível associar o material.'));
         notify('Material salvo no projeto.');
-        router.reload({ only: ['project'] }); selectedMaterial.value = ''; editingMaterial.value = null; byPackage.value = false; planned.value = ''; used.value = ''; available.value = false;
+        router.reload({ only: ['project'] }); selectedMaterial.value = ''; byPackage.value = false; planned.value = ''; used.value = ''; available.value = false;
     } catch (exception) { error.value = (exception as Error).message; } finally { materialBusy.value = false; }
 }
-function editMaterial(link: MaterialLink) {
-    editingMaterial.value = link.material_id;
-    selectedMaterial.value = String(link.material_id);
-    planned.value = link.planned_quantity;
-    used.value = link.used_quantity ?? '';
-    available.value = link.available;
-    byPackage.value = false;
-    document.getElementById('project-material')?.focus();
+function onMaterialSaved() {
+    editingMaterial.value = null;
+    router.reload({ only: ['project'] });
 }
 async function detach(link: MaterialLink) {
     if (!await confirmAction(`Desvincular ${link.material.name} deste projeto?`)) return;
@@ -108,7 +104,7 @@ async function removeImage(image: Image) { if (await confirmAction('Excluir esta
                     <form novalidate class="mt-4 flex flex-col gap-2 sm:flex-row" @submit.prevent="addStep"><label for="step-name" class="sr-only">Nome da nova etapa</label><input id="step-name" v-model="stepName" data-field="name" required placeholder="Ex.: Acabamento" class="min-h-11 min-w-0 flex-1 rounded-xl border-stone-300"><button class="min-h-11 rounded-xl bg-[#60408C] px-4 py-3 text-sm font-semibold text-white">+ Adicionar etapa</button></form>
                 </article>
                 <article class="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/5 sm:p-7"><div class="flex items-end justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-widest text-[#60408C]">Planeje sem precisar adivinhar</p><h2 class="mt-1 font-display text-2xl font-semibold">Materiais</h2></div><Link href="/materials" class="text-sm font-semibold text-[#60408C] underline">Abrir catálogo</Link></div><p class="mt-2 text-sm leading-6 text-stone-700">Informe o que pretende usar. O consumo real pode ficar em branco até você terminar.</p>
-                    <div v-if="project.material_links.length" class="mt-5 space-y-3"><article v-for="link in project.material_links" :key="link.id" class="rounded-2xl p-4" :class="link.available ? 'bg-[#E8EFE8]' : 'bg-[#F6E5D8]'"><div class="flex flex-wrap items-start justify-between gap-3"><div><h3 class="font-semibold">{{ link.material.name }} <span v-if="link.material.color" class="font-normal text-stone-700">· {{ link.material.color }}</span></h3><p class="mt-1 text-sm text-stone-700">Planejado: {{ link.planned_quantity }} {{ unit(link.material.unit) }} · {{ money(link.planned_cost_snapshot) }}</p><p class="mt-1 text-sm text-stone-700">Usado: {{ link.used_quantity === null ? 'ainda não informado' : `${link.used_quantity} ${unit(link.material.unit)}` }} · custo real {{ link.cost_snapshot === null ? 'ainda não calculado' : money(link.cost_snapshot) }}</p><p class="mt-1 text-xs font-semibold">{{ link.available ? 'Disponível para uso' : 'Falta comprar ou separar' }}</p></div><button type="button" class="rounded-xl px-3 py-2 text-sm underline" @click="editMaterial(link)">Editar quantidades</button><button v-if="link.used_quantity===null" class="rounded-xl px-3 py-2 text-sm text-red-900 hover:bg-white/60" @click="detach(link)">Desvincular</button></div></article></div><div v-else class="mt-5 rounded-2xl bg-[#FAF0CE] p-4 text-sm leading-6">Nenhum material associado. Adicione um do catálogo ou cadastre primeiro na página de materiais.</div>
+                    <div v-if="project.material_links.length" class="mt-5 space-y-3"><article v-for="link in project.material_links" :key="link.id" class="rounded-2xl p-4" :class="link.available ? 'bg-[#E8EFE8]' : 'bg-[#F6E5D8]'"><div class="flex flex-wrap items-start justify-between gap-3"><div><h3 class="font-semibold">{{ link.material.name }} <span v-if="link.material.color" class="font-normal text-stone-700">· {{ link.material.color }}</span></h3><p class="mt-1 text-sm text-stone-700">Planejado: {{ link.planned_quantity }} {{ unit(link.material.unit) }} · {{ money(link.planned_cost_snapshot) }}</p><p class="mt-1 text-sm text-stone-700">Usado: {{ link.used_quantity === null ? 'ainda não informado' : `${link.used_quantity} ${unit(link.material.unit)}` }} · custo real {{ link.cost_snapshot === null ? 'ainda não calculado' : money(link.cost_snapshot) }}</p><p class="mt-1 text-xs font-semibold">{{ link.available ? 'Disponível para uso' : 'Falta comprar ou separar' }}</p></div><button type="button" class="rounded-xl px-3 py-2 text-sm underline" @click="editingMaterial = link">Editar quantidades</button><button v-if="link.used_quantity===null" class="rounded-xl px-3 py-2 text-sm text-red-900 hover:bg-white/60" @click="detach(link)">Desvincular</button></div></article></div><div v-else class="mt-5 rounded-2xl bg-[#FAF0CE] p-4 text-sm leading-6">Nenhum material associado. Adicione um do catálogo ou cadastre primeiro na página de materiais.</div>
                     <details class="mt-5 rounded-2xl bg-[#F8F5EF] p-4" :open="!project.material_links.length"><summary class="cursor-pointer font-semibold">Selecionar material do catálogo</summary><form novalidate class="mt-4 space-y-3" @submit.prevent="attachMaterial"><label class="block text-sm">Material<select id="project-material" v-model="selectedMaterial" data-field="material_id" @change="byPackage=false" required class="mt-1 min-h-11 w-full rounded-xl border-stone-300"><option value="" disabled>Escolha um material</option><option v-for="material in availableMaterials" :key="material.id" :value="material.id">{{ materialLabel(material) }}</option></select></label><div class="grid gap-3 sm:grid-cols-2"><label v-if="currentMaterial?.quantity_per_package" class="block text-sm"><input v-model="byPackage" type="checkbox"> Planejar em embalagens</label><label class="text-sm">Quanto pretende usar? <span v-if="currentMaterial">({{ byPackage ? currentMaterial.presentation_name : unit(currentMaterial.unit) }})</span><input v-model="planned" data-field="planned_quantity" required type="number" min="0.001" step="0.001" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label><label class="text-sm">Quanto já usou? <span v-if="currentMaterial">({{ unit(currentMaterial.unit) }})</span> (opcional)<input v-model="used" data-field="used_quantity" type="number" min="0" step="0.001" placeholder="Deixe vazio se ainda não sabe" class="mt-1 min-h-11 w-full rounded-xl border-stone-300"></label></div><label class="flex items-center gap-2 text-sm"><input v-model="available" type="checkbox" class="rounded border-stone-400 text-[#60408C]">Tenho este material separado</label><button :disabled="materialBusy || !availableMaterials.length" class="min-h-11 rounded-xl bg-[#60408C] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{{ materialBusy ? 'Salvando…' : 'Adicionar ao projeto' }}</button></form></details>
                 </article>
             </section>
@@ -118,6 +114,9 @@ async function removeImage(image: Image) { if (await confirmAction('Excluir esta
                 <button v-if="project.status !== 'cancelled'" class="rounded-xl px-4 py-2 text-red-900" @click="removeProject(false)">Cancelar projeto</button>
                 <button v-if="project.can_delete" class="rounded-xl bg-red-100 px-4 py-2 text-red-900" @click="removeProject(true)">Excluir projeto</button>
             </section>
+            <ProjectMaterialEditModal v-if="editingMaterial" :project-id="project.id" :project-name="project.name"
+                :material="editingMaterial.material" :association="editingMaterial"
+                @close="editingMaterial = null" @saved="onMaterialSaved" />
         </main>
     </AuthenticatedLayout>
 </template>

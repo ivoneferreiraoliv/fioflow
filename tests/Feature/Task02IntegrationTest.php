@@ -69,7 +69,7 @@ it('imports only the selected project and excludes open sessions from completed 
     $response->assertJsonPath('source.pieces_count', 1)->assertJsonPath('source.work_seconds', 600)->assertJsonCount(1, 'source.items')->assertJsonPath('source.items.0.name', 'Fio sálvia')->assertJsonPath('source.items.0.quantity', '40.000')->assertJsonPath('source.open_sessions', 1)->assertJsonPath('source.unknown_materials', 0);
 
     $actual = $this->actingAs($user)->postJson(route('pricing.import'), ['mode' => 'project', 'source_id' => $first->id, 'basis' => 'actual'])->assertOk();
-    $actual->assertJsonCount(0, 'source.items')->assertJsonPath('source.unknown_materials', 1);
+    $actual->assertJsonCount(1, 'source.items')->assertJsonPath('source.items.0.quantity', null)->assertJsonPath('source.unknown_materials', 1);
 
     $foreign = User::factory()->create()->projects()->create(['name' => 'Privado', 'quantity' => 1, 'status' => 'planned']);
     $this->actingAs($user)->postJson(route('pricing.import'), ['mode' => 'project', 'source_id' => $foreign->id, 'basis' => 'planned'])->assertNotFound();

@@ -14,7 +14,7 @@ watch(() => props.modelValue, async (open) => {
         dialog.value.showModal();
         dialog.value.querySelector<HTMLElement>('input,select,textarea')?.focus();
     } else if (!open && dialog.value.open) dialog.value.close();
-});
+}, { immediate: true });
 async function close() {
     if (props.guardChanges && dirty.value && !await confirmAction('Descartar as alterações que ainda não foram salvas?')) return;
     emit('update:modelValue', false);

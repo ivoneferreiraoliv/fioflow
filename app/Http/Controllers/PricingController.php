@@ -99,8 +99,6 @@ class PricingController extends Controller
             $quantity = $basis === 'planned' ? (string) $link->planned_quantity : $link->used_quantity;
             if ($quantity === null) {
                 $unknown++;
-
-                continue;
             }
             $items[] = $this->sourceItem($link, $project, $basis, $quantity, $mode);
         }
@@ -147,7 +145,7 @@ class PricingController extends Controller
         ];
     }
 
-    private function sourceItem($link, Project $project, string $basis, string $quantity, string $mode): array
+    private function sourceItem($link, Project $project, string $basis, ?string $quantity, string $mode): array
     {
         return [
             'material_id' => $link->material_id,
@@ -178,7 +176,7 @@ class PricingController extends Controller
             'items.*.project_id' => ['nullable', 'integer', Rule::exists('projects', 'id')->where('user_id', $userId)],
             'items.*.color' => ['nullable', 'string', 'max:120'],
             'items.*.unit' => ['nullable', Rule::in(['g', 'm', 'unit', 'cost'])],
-            'items.*.quantity' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:100000'],
+            'items.*.quantity' => ['present', 'nullable', 'numeric', 'decimal:0,3', 'min:0', 'max:100000'],
             'items.*.unit_price' => ['required', 'numeric', 'decimal:0,6', 'min:0', 'max:9999999999.999999'],
             'items.*.origin' => ['required', Rule::in(['manual', 'catalog', 'project-planned', 'project-actual', 'order-planned', 'order-actual', 'legacy'])],
             'items.*.is_estimate' => ['required', 'boolean'],
@@ -206,10 +204,13 @@ class PricingController extends Controller
         $items = [];
         $materialCents = 0;
         foreach ($data['items'] as $item) {
-            $amount = DB::selectOne('select round(?::numeric * ?::numeric, 2) as amount', [(string) $item['unit_price'], (string) $item['quantity']])->amount;
-            $amountCents = $this->scaledInt((string) $amount, 2);
-            $materialCents += $amountCents;
-            abort_if($materialCents > 999_999_999_999, 422, 'O custo dos materiais excede o limite suportado.');
+            $amountCents = null;
+            if ($item['quantity'] !== null) {
+                $amount = DB::selectOne('select round(?::numeric * ?::numeric, 2) as amount', [(string) $item['unit_price'], (string) $item['quantity']])->amount;
+                $amountCents = $this->scaledInt((string) $amount, 2);
+                $materialCents += $amountCents;
+                abort_if($materialCents > 999_999_999_999, 422, 'O custo dos materiais excede o limite suportado.');
+            }
             $items[] = [
                 'material_id' => $item['material_id'] ?? null,
                 'project_id' => $item['project_id'] ?? null,
@@ -218,7 +219,7 @@ class PricingController extends Controller
                 'unit' => $item['unit'] ?? null,
                 'quantity' => $item['quantity'],
                 'unit_price' => $item['unit_price'],
-                'amount' => $this->money($amountCents),
+                'amount' => $amountCents === null ? null : $this->money($amountCents),
                 'origin' => $item['origin'],
                 'is_estimate' => (bool) $item['is_estimate'],
             ];
@@ -246,19 +247,19 @@ class PricingController extends Controller
             $project = $request->user()->projects()->whereNotIn('status', ['cancelled'])->findOrFail($data['project_id']);
             $quantity = $project->quantity;
             $source = $this->projectSource($project, (string) $data['basis']);
-            $metadata['unknown_materials'] = $source['unknown_materials'];
             $metadata['open_sessions'] = $source['open_sessions'];
         } elseif ($data['mode'] === 'order') {
             $order = $request->user()->orders()->where('status', '!=', 'cancelled')->findOrFail($data['order_id']);
             $source = $this->orderSource($order, (string) $data['basis']);
             $quantity = $source['pieces_count'];
-            $metadata['unknown_materials'] = $source['unknown_materials'];
             $metadata['open_sessions'] = $source['open_sessions'];
             $metadata['excluded_cancelled_projects'] = $source['cancelled_projects'];
             if ($quantity === 0) {
                 throw ValidationException::withMessages(['order_id' => 'Esta encomenda não tem projetos ativos para precificar.']);
             }
         }
+
+        $metadata['unknown_materials'] = count(array_filter($items, fn (array $item) => $item['quantity'] === null));
 
         return [
             'name' => $data['name'],
@@ -285,6 +286,14 @@ class PricingController extends Controller
         $snapshotProjects = collect($saved?->items ?? [])->pluck('project_id')->filter()->map(fn ($id) => (int) $id);
         $seen = [];
         foreach ($data['items'] as $index => $item) {
+            if ($item['quantity'] === null && (
+                ! in_array($data['mode'], ['project', 'order'], true)
+                || ($data['basis'] ?? null) !== 'actual'
+                || $item['origin'] !== $data['mode'].'-actual'
+                || ! isset($item['project_id'], $item['material_id'])
+            )) {
+                throw ValidationException::withMessages(["items.$index.quantity" => 'Informe a quantidade deste material.']);
+            }
             if (isset($item['project_id'])) {
                 if ($data['mode'] === 'project' && (int) $item['project_id'] !== (int) $data['project_id']) {
                     throw ValidationException::withMessages(["items.$index.project_id" => 'Os materiais desta simulação precisam pertencer ao projeto selecionado.']);
